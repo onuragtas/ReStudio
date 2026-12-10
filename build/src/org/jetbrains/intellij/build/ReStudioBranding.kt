@@ -2,9 +2,12 @@
 package org.jetbrains.intellij.build
 
 import org.jetbrains.annotations.ApiStatus
+import org.jetbrains.jps.model.JpsProject
+import org.w3c.dom.Element
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import javax.xml.parsers.DocumentBuilderFactory
 
 /**
  * The names, paths and URLs of the ReStudio distribution. [IdeaCommunityProperties] and its customizers read them.
@@ -51,6 +54,46 @@ object ReStudioBranding {
 
   /** `fork/branding/make-images.swift` makes the files in this directory. */
   fun imagesDirectory(communityHome: Path): Path = communityHome.resolve("fork/branding/images")
+
+  /**
+   * The system property with the ReStudio version, for example `0.2.9`. The release workflow sets it from the tag.
+   * A build without it shows the platform version of `IdeaApplicationInfo.xml`, for example `2026.3`.
+   */
+  const val VERSION_PROPERTY: String = "restudio.version"
+
+  /**
+   * Makes the IDE show the ReStudio version instead of the platform version: in About, on the welcome screen, in the
+   * update dialog, in `product-info.json` and in `Info.plist`.
+   *
+   * Only the `full` format of the `version` element changes. A format without placeholders is the version text itself.
+   * The major and minor versions stay as they are in `IdeaApplicationInfo.xml`. The build checks them against the build
+   * number, and [systemSelector] uses them, so the config directory does not change. Each other value comes from the
+   * XML file, because the override replaces each attribute that it names.
+   */
+  @Suppress("DEPRECATION")
+  fun applicationInfoOverride(project: JpsProject, productProperties: ProductProperties): ProductProperties.ApplicationInfoOverrides? {
+    val version = System.getProperty(VERSION_PROPERTY)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    require(Regex("\\d+\\.\\d+\\.\\d+").matches(version)) { "$VERSION_PROPERTY must be like 0.2.9, not '$version'" }
+    val root = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder()
+      .parse(findApplicationInfoInSources(project, productProperties).toFile()).documentElement
+    fun element(name: String): Element = root.getElementsByTagNameNS("*", name).item(0) as Element
+    fun Element.attribute(name: String): String? = getAttribute(name).takeIf { hasAttribute(name) }
+    val names = element("names")
+    val versionTag = element("version")
+    return ProductProperties.ApplicationInfoOverrides(
+      fullProductName = names.attribute("fullname") ?: FULL_NAME,
+      editionName = names.attribute("edition"),
+      motto = names.attribute("motto"),
+      eap = versionTag.attribute("eap"),
+      majorVersion = versionTag.attribute("major"),
+      minorVersion = versionTag.attribute("minor"),
+      microVersion = versionTag.attribute("micro"),
+      patchVersion = versionTag.attribute("patch"),
+      fullVersionFormat = version,
+      versionSuffix = versionTag.attribute("suffix"),
+      majorReleaseDate = element("build").attribute("majorReleaseDate"),
+    )
+  }
 
   /** The paths selector. It names the config, system and log directories, apart from the JetBrains IDEs. */
   fun systemSelector(appInfo: ApplicationInfoProperties): String = "ReStudio${appInfo.majorVersion}.${appInfo.minorVersionMainPart}"

@@ -14,6 +14,7 @@ import org.jetbrains.intellij.build.productLayout.CommunityModuleSets
 import org.jetbrains.intellij.build.productLayout.CommunityProductFragments
 import org.jetbrains.intellij.build.productLayout.ProductModulesContentSpec
 import org.jetbrains.intellij.build.productLayout.productModules
+import org.jetbrains.jps.model.JpsProject
 import java.nio.file.Path
 
 val MAVEN_ARTIFACTS_ADDITIONAL_MODULES: PersistentList<String> = persistentListOf(
@@ -168,6 +169,10 @@ open class IdeaCommunityProperties(private val communityHomeDir: Path) : JetBrai
   }
 
   override fun getBaseArtifactName(appInfo: ApplicationInfoProperties, buildNumber: String): String = ReStudioBranding.baseArtifactName(buildNumber)
+
+  /** ReStudio: the IDE shows the ReStudio version, see [ReStudioBranding.applicationInfoOverride]. */
+  @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
+  override fun applicationInfoOverride(project: JpsProject): ProductProperties.ApplicationInfoOverrides? = ReStudioBranding.applicationInfoOverride(project, this)
 
   override fun getOutputDirectoryName(appInfo: ApplicationInfoProperties): String = "idea-ce"
 }

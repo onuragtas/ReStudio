@@ -36,9 +36,10 @@ fork/fetch-bundled-plugins.sh
 build=$(fork/next-build-number.sh)
 set -a; source ~/.restudio-dev/signing.env; set +a
 export APPLE_PRIVATE_KEY="$(cat "$RESTUDIO_NOTARY_KEY_FILE")"
-./installers.cmd -Dbuild.number="$build" -Dintellij.build.skip.build.steps=windows_artifacts
+./installers.cmd -Dbuild.number="$build" -Drestudio.version=<version> -Dintellij.build.skip.build.steps=windows_artifacts
 ```
 
+- `-Drestudio.version` is the version of the tag without `restudio/v`, for example `0.2.9`. The IDE shows it in About, on the welcome screen, in the update dialog and in Finder. Without it, the IDE shows the platform version (`2026.3`).
 - `next-build-number.sh` reads the published `updates.xml` and prints a higher number. The IDE shows an update only for a higher build number.
 - ReStudio has no Windows distribution, so the build skips the Windows steps.
 - `~/.restudio-dev/signing.env` holds the signing certificate name and the notarization key. It is not in a repository. With it, `ReStudioMacSigning` (`build/src`) signs the macOS distribution with `codesign`, and the build notarizes and staples each `.sit` and `.dmg`. Apple can take from minutes to hours for a notarization. Without the file, the build makes unsigned installers. Then publish without `SIGNED=true` in step 6.

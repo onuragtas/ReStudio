@@ -94,9 +94,14 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
         run: |
           echo "tag=$(tr -d '[:space:]' < fork/UPSTREAM_BASE)" >> "$GITHUB_OUTPUT"
           echo "build=$(fork/next-build-number.sh "$GITHUB_REPOSITORY")" >> "$GITHUB_OUTPUT"
+          # The IDE shows this version (ReStudioBranding.applicationInfoOverride). A run without a tag shows the platform version.
+          version="${TAG#restudio/v}"
+          if [ -n "$TAG" ] && ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "The tag $TAG is not restudio/v<major>.<minor>.<patch>" >&2; exit 1; fi
+          echo "version=$([ -n "$TAG" ] && echo "-Drestudio.version=$version")" >> "$GITHUB_OUTPUT"
 
       - name: Checkout JetBrains/android at the upstream base
         uses: actions/checkout@v6.0.2
@@ -132,7 +137,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/ide-cache"
           docker run --rm --user "$(id -u)" --volume "${PWD}:/community" --volume "$RUNNER_TEMP/ide-cache:/home/ide_builder/.cache" intellij_idea \
-            -Dbuild.number=${{ steps.base.outputs.build }} -Dintellij.build.skip.build.steps=windows_artifacts
+            -Dbuild.number=${{ steps.base.outputs.build }} ${{ steps.base.outputs.version }} -Dintellij.build.skip.build.steps=windows_artifacts
 
       - name: Show the cache size
         shell: bash

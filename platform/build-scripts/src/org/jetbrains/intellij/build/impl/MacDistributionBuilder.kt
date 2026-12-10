@@ -528,7 +528,8 @@ class MacDistributionBuilder(
     //todo improve
     val minor = context.applicationInfo.minorVersion
     val isNotRelease = context.applicationInfo.isEAP && !minor.contains("RC") && !minor.contains("Beta")
-    val version = if (isNotRelease) "EAP ${context.fullBuildNumber}" else "${context.applicationInfo.majorVersion}.${minor}"
+    // ReStudio: the full version, so that Finder shows the ReStudio version. Without an override it is major.minor.
+    val version = if (isNotRelease) "EAP ${context.fullBuildNumber}" else context.applicationInfo.fullVersion
     val isEap = if (isNotRelease) "-EAP" else ""
     val urlSchemes = customizer.urlSchemes
     val urlSchemesString = if (urlSchemes.isEmpty()) ""
