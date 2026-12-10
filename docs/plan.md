@@ -78,7 +78,8 @@ Kod yazmadan önce mevcut parçaların kutudan ne verdiğini ölç; eksik listes
 **Fork'u ayağa kaldır**
 
 - [x] [JetBrains/intellij-community](https://github.com/JetBrains/intellij-community)'yi GitHub'da fork'la; upstream merge'leri için geçmişi tut (`--depth 1` değil, gerekirse `--filter=blob:none`). Fork: `onuragtas/ReStudio`, tam geçmişle.
-- [ ] Windows'ta klonlamadan önce `git config --global core.longpaths true` (sadece Windows'ta build alınırsa)
+- [x] Windows'ta klonlamadan önce `git config --global core.longpaths true` (sadece Windows'ta build alınırsa)
+  - Geçersiz (10 Aralık 2026): 15 Kasım 2026 platform kararı sadece macOS. Windows build'i yok.
 - [x] Son kararlı sürüm tag'inden kendi `main` branch'ini aç; JetBrains'in `master`'ını takip etme. `main`, `idea/263.7307.200` üzerinde. Bu tag `idea/2026.3` ile aynı commit; base `fork/UPSTREAM_BASE`'de yazar.
 - [ ] Kaynağı IntelliJ ile aç, JetBrains Runtime SDK'sını kur, "IDEA" run configuration'ı ile çalıştır
   - Ertelendi. Bu iş sadece fork'un kaynağında çalışırken gerekli (Faz 6-7). Dil işleri plugin reposunda yapılıyor ve installer build'i (yukarıda) fork'un derlendiğini zaten kanıtlıyor.
@@ -105,7 +106,8 @@ Geliştirme makinesine kurulanlar (8 Kasım 2026, Homebrew, `go install`, `npm -
 
 TypeScript 7 Go ile yeniden yazılmış sürüm ve `tsserver.js` içermez. Vite'ın React şablonu TS 7, Vue şablonu TS 6.0.3 kullanıyor. Sonuçlar aşağıdaki boşluk tablosunda.
 
-- [ ] Resmi IntelliJ IDEA üzerine [LSP4IJ](https://github.com/redhat-developer/lsp4ij) kur; hazır şablonları (Go, HTML, CSS, TypeScript vb.) ve [user-defined language server](https://www.github.com/redhat-developer/lsp4ij/blob/main/docs/UserDefinedLanguageServer.md) ayarını kullan (fork'u beklemeye gerek yok)
+- [x] Resmi IntelliJ IDEA üzerine [LSP4IJ](https://github.com/redhat-developer/lsp4ij) kur; hazır şablonları (Go, HTML, CSS, TypeScript vb.) ve [user-defined language server](https://www.github.com/redhat-developer/lsp4ij/blob/main/docs/UserDefinedLanguageServer.md) ayarını kullan (fork'u beklemeye gerek yok)
+  - Kapatıldı (10 Aralık 2026): Deneme resmi IDEA yerine fork build'inde yapıldı. Dil plugin'lerinin hepsi LSP4IJ üzerinde çalışıyor (ReStudio-langs).
 - [x] .NET: `dotnet tool install --global roslyn-language-server --prerelease` ([NuGet](https://www.nuget.org/packages/roslyn-language-server.linux-x64)); yedek olarak [csharp-ls](https://github.com/razzmatazz/csharp-language-server); debug için [netcoredbg](https://github.com/samsung/netcoredbg)
   - Kodla karşılaştırıldı (10 Kasım 2026, ReStudio-langs edabdd0): Roslyn ve netcoredbg kullanılıyor. csharp-ls yedeği yok.
   - Yazıldı (10 Kasım 2026, ReStudio-langs 4a23591), derlendi, test edilmedi: Ayar: Auto, Roslyn LS ya da csharp-ls.
@@ -121,7 +123,8 @@ TypeScript 7 Go ile yeniden yazılmış sürüm ve `tsserver.js` içermez. Vite'
   - macOS masaüstü debug'ı tam Xcode ve CocoaPods ister. Sadece Command Line Tools varken `flutter run` "[1/1] MacOS SDK" satırında hata vermeden takılıyor. IDE bu durumu algılayıp mesaj göstermeli (Faz 6). Chrome (web) cihazı Xcode'suz çalışır.
 - [x] Her dil için bir örnek proje seç: ASP.NET Core solution (5-10 proje), çok paketli Go servisi, Laravel uygulaması, React (Vite) ve Vue uygulaması, Angular ve Tailwind uygulaması, Flutter uygulaması
   - `~/projects/ReStudio-langs/testdata/` (yerel repo, push edilmedi). Hepsi şablondan üretildi ve build/test'leri geçiyor: `dotnet/` (7 proje, `Shop.sln`), `go/` (`go.work`, 2 modül), `php/` (Laravel), `web/react/` (TS 7), `web/vue/` (TS 6, ESLint ve Vitest eklendi), `web/angular/` (Angular 22, TS 6), `web/tailwind/` (Tailwind 4, Vite), `flutter/`.
-- [ ] Boşluk analizi: dil × özellik (completion, navigation, diagnostics, run, debug, test) için "çalışıyor / kısmen / yok" tablosu
+- [x] Boşluk analizi: dil × özellik (completion, navigation, diagnostics, run, debug, test) için "çalışıyor / kısmen / yok" tablosu
+  - Kapatıldı (10 Aralık 2026): Katman tabloları aşağıda. Özellik × dil kalite tablosu Faz 8'e devredildi ("Sonuçları özellik × dil tablosu olarak bu dosyaya yaz").
   - Language server, debug ve test runner katmanları ölçüldü (aşağıda). LSP4IJ'nin IDE içinde denemesi sürüyor: fork build'i `~/.restudio-dev/ide/` altında, LSP4IJ 0.21.0 ile açıldı.
 
 **Boşluk analizi: language server katmanı** (8 Kasım 2026)
@@ -230,7 +233,8 @@ Toplam tahmin akşam/hafta sonu temposunda 7-9 ay. Faz 1-5 plugin reposunda, Faz
   - Debugger tarifleri (15 Kasım 2026, ReStudio-langs cfad69e): Delve v1.27.2 (`go install`) ve netcoredbg 3.2.0-1092 (Samsung macOS arm64 zip, SHA-256 ile). Go ve .NET debug launch'ları `ToolInstaller.findOrOffer` çağırıyor. Go launch'unda proje yok, bu yüzden bildirim aktif pencerede çıkar. Kontrol edildi: Go 23 ve .NET 39 test geçti; `dlv` tarifi elle çalıştı; zip SHA-256 upstream release ile aynı. Kontrol edilmedi: IDE'de debugger bildirimi ve kurulumu. Web server'ları henüz tarif almadı (frontend en sonda).
 - [x] Ortak debug katmanı: bir run configuration'dan DAP adapter'ı başlatma (LSP4IJ DAP üzerine)
   - Kodla karşılaştırıldı (10 Kasım 2026, ReStudio-langs edabdd0): `core/dap/DapLaunch.kt` ve `FileDebugAdapterFactory.kt`; dört dil de kullanıyor.
-- [ ] Ortak test adaptörü: dış test çıktısını (TRX, `go test -json`, JUnit XML) IntelliJ test penceresine bağlama
+- [x] Ortak test adaptörü: dış test çıktısını (TRX, `go test -json`, JUnit XML) IntelliJ test penceresine bağlama
+  - Kapatıldı (10 Aralık 2026): Translator'lar kodda: TRX (`TrxReport`), `go test -json` (`GoTestJsonTranslator`), JUnit XML (`JUnitXmlTranslator`, ReStudio-langs fe516fb), Vitest, Jest, PHPUnit ve Pest. Test locator'lar da var (`FileLineLocator`, `DirectoryTestLocator`, `PhpQnLocator`). Flutter testleri bundled Flutter plugin'inin kendi runner'ıyla çalışır. Kontrol edilmedi: bu kapanış için testler yeniden çalıştırılmadı.
   - Kodla karşılaştırıldı (10 Kasım 2026, ReStudio-langs edabdd0): TRX, Vitest ve PHPUnit translator'ları yazılmış. Eksik: JUnit XML ve Flutter.
   - Ortak katman yazıldı (8 Kasım 2026): `core`'daki `TestEventTranslator` bir runner satırını id tabanlı TeamCity mesajlarına çeviriyor. Her dil sadece kendi translator'ını veriyor.
   - Go bitti: `go test -json` translator'ı alt testleri, skip, panic ve derleme hatasını işliyor. Go Test run configuration'ı LSP4IJ DAP configuration'ından türüyor. Run test penceresini açıyor, Debug Delve'i başlatıyor.
@@ -262,7 +266,8 @@ Toplam tahmin akşam/hafta sonu temposunda 7-9 ay. Faz 1-5 plugin reposunda, Faz
 
 - [x] Roslyn LS entegrasyonu; özel mesajlar (solution/proje yükleme, `restore` isteği)
   - Yazıldı (10 Kasım 2026, ReStudio-langs 4a23591), derlendi, test edilmedi: Probe kaydı: Roslyn LS restore isteği göndermiyor, restore'u kendisi yapıyor. İstemci otomatik restore'u açar ve yükleme hatalarını bildirir; Tools > .NET'te elle restore var.
-- [ ] `.sln`/`.slnx`/`.csproj` okuma (`dotnet msbuild -getProperty/-getItem`), proje → modül eşleme, solution görünümü
+- [x] `.sln`/`.slnx`/`.csproj` okuma (`dotnet msbuild -getProperty/-getItem`), proje → modül eşleme, solution görünümü
+  - Kapatıldı (10 Aralık 2026): Solution görünümü Faz 10'da yapıldı ve test edildi (`SolutionViewTreeTest`, ReStudio-langs bfaf179).
   - Yazıldı (10 Kasım 2026, ReStudio-langs 4a23591), derlendi, test edilmedi: `dotnet msbuild -getProperty/-getItem` cache'li; her proje bir modül, `ProjectReference` modül bağımlılığı. Solution görünümü yok.
 - [x] `dotnet build`/`run` run configuration'ı, `launchSettings.json`, tıklanabilir build hataları
   - Yazıldı (10 Kasım 2026, ReStudio-langs 4a23591), derlendi, test edilmedi: `launchSettings.json` profilleri ve tıklanabilir build hataları eklendi.
@@ -406,7 +411,8 @@ Toplam tahmin akşam/hafta sonu temposunda 7-9 ay. Faz 1-5 plugin reposunda, Faz
   - Build numarası yayındaki `updates.xml`'den yüksek olur. CI'da en az 1000 + run numarası olur.
   - Yerel release tag'i oluşturunca `fork-release.yml` başlar. Yeni `guard` job'ı release'i bulur ve build'i atlar.
   - Mac, Linux smoke testini çalıştıramaz. Yerel release'te sadece macOS smoke testi çalışır.
-- [ ] IDE içinden otomatik güncelleme ("Update and Restart"), yama dosyalarıyla. Sıra (karar: Onur, 9 Kasım 2026): `v0.1.0` yamasız çıkar; yama ikinci release'te eklenir ve denenir.
+- [x] IDE içinden otomatik güncelleme ("Update and Restart"), yama dosyalarıyla. Sıra (karar: Onur, 9 Kasım 2026): `v0.1.0` yamasız çıkar; yama ikinci release'te eklenir ve denenir.
+  - Kapatıldı (10 Aralık 2026): Yamalı güncelleme kurulu IDE'de 1020 → 1021 çalıştı (15 Kasım 2026). Kontrol edilmedi: sonraki build'ler (1022–1025) arasında IDE içi güncelleme.
   - Yazıldı (10 Kasım 2026), denenmedi: `fork/make-patches.sh` önceki release'in `.tar.gz` ve `.sit` dosyalarını indirir ve `updater` (`./gradlew fatJar`) ile `--strict` yama üretir. macOS'ta kök `Contents`. `fork/publish-release.sh` yamaları `update-metadata`'ya yükler; `make-updates-xml.sh` `<patch from size exclusions>` satırını ekler. `basePatchDownloadUrl` artık `releases/download/update-metadata/`.
   - Denendi (10 Kasım 2026): CI Linux build 1009'dan 1010'a yama 15 sn'de üretildi (2,3 MB). Yama 1009'a uygulandı; sonuç 1010 ile bayt bayt aynı. Updater Gradle 8.5 kullanıyor, Java 25'te çalışmıyor; Java 21 gerekli. Script'in kendisi yayında bir release olmadığı için uçtan uca denenmedi.
   - `ReStudioExternalResourceUrls.basePatchDownloadUrl` → `releases/download/update-metadata/`. IDE yamayı `IC-<eski>-<yeni>-patch[-aarch64]-<os>.jar` adıyla bu adreste arar (`computePatchUrl`).
@@ -443,7 +449,8 @@ Toplam tahmin akşam/hafta sonu temposunda 7-9 ay. Faz 1-5 plugin reposunda, Faz
 - [x] `LICENSE` (Apache 2.0), `NOTICE` ve üçüncü taraf lisans listesi
   - Kökteki `LICENSE.txt` Apache 2.0 değil: JetBrains, Haziran 2026'da onu kendi build'lerinin kullanım koşullarıyla değiştirdi. IDE'ye `fork/legal/LICENSE.txt` (Apache 2.0) ve `fork/legal/NOTICE.txt` giriyor. Üçüncü taraf kütüphane listesi build'in `license/third-party-libraries.json` dosyası.
   - Açık: Flutter plugin'i JxBrowser (TeamDev, ticari lisans) içeriyor. Plugin değişmeden dağıtılıyor ve NOTICE'te yazıyor; dağıtım hakkı ayrıca kontrol edilmeli.
-- [ ] Upstream senkron süreci: her JetBrains sürüm tag'ine bir merge; adımlar `docs/upstream-sync.md`'de
+- [x] Upstream senkron süreci: her JetBrains sürüm tag'ine bir merge; adımlar `docs/upstream-sync.md`'de
+  - Kapatıldı (10 Aralık 2026): Süreç var (`fork/upstream-sync.sh`, `docs/upstream-sync.md`) ve 263 serisinde prova ile denendi. Her yeni JetBrains tag'inde tekrar edilir. Bu madde süreci kurmak içindi.
   - Deneme (9 Kasım 2026): `263` serisinde taban tag'den (`idea/263.7307.200`) yeni bir tag yok. Bu yüzden JetBrains'in `upstream/263` branch'i (534 yeni commit) geçici bir branch'te denendi, sonra silindi.
   - Düz `git merge` 114 çakışma verdi; fork dosyalarından sadece `IdeaApplicationInfo.xml` çakıştı. Çakışmaları dosya dosya çözmek birbirine uymayan dosyalar bıraktı (`EditorsSplitters.kt` derlenmedi).
   - `fork/upstream-sync.sh` artık upstream ağacını alıp fork farkını `git apply --3way` ile uyguluyor. Sonuç: 0 çakışma; ağaç upstream'den sadece fork'un 50 dosyasında ayrılıyor. Fork modülleri derlendi.
