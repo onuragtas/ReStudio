@@ -178,7 +178,36 @@ private class LocalCodesignTool(private val identity: String) : SignTool {
     if (entitlements != null) {
       command += listOf("--entitlements", entitlements)
     }
-    files.chunked(100).forEach { chunk -> run(command + chunk.map(Path::toString)) }
+    files.chunked(100).forEach { chunk -> signWithTimestampRetry(command, chunk.map(Path::toString)) }
+  }
+
+  /**
+   * The Apple timestamp server sometimes gives no timestamp, and codesign then fails with "A timestamp was expected but
+   * was not found" for that file. On 11 December 2026 about one request in seven failed. One codesign call signs up to
+   * 100 files, so nearly each call had such a file. Apple tells to try again.
+   *
+   * codesign stops at the first failed file and does not sign the files after it. Thus the next call starts at the failed
+   * file. The attempts count for each failed file; a call that gets further starts the count again. Other failures stop
+   * at once.
+   */
+  private fun signWithTimestampRetry(command: List<String>, files: List<String>) {
+    var pending = files
+    var failedFile: String? = null
+    var attempt = 0
+    while (true) {
+      val (exitCode, output) = runCapturing(command + pending)
+      if (exitCode == 0) return
+      val failed = output.lineSequence()
+        .firstOrNull { it.contains(": $TIMESTAMP_FAILURE") }
+        ?.substringBeforeLast(": $TIMESTAMP_FAILURE")
+      val index = failed?.let(pending::indexOf) ?: -1
+      check(index >= 0) { "${command.first()} failed with exit code $exitCode:\n$output" }
+      attempt = if (failed == failedFile) attempt + 1 else 1
+      failedFile = failed
+      check(attempt < TIMESTAMP_ATTEMPTS) { "${command.first()} failed $attempt times with exit code $exitCode:\n$output" }
+      pending = pending.drop(index)
+      Thread.sleep(1_000L * attempt)
+    }
   }
 
   override fun signFilesWithGpg(files: List<Path>, context: BuildContext) {}
@@ -197,11 +226,20 @@ private fun parseIdentity(identity: String): MacOsCodesignIdentity {
   return MacOsCodesignIdentity(teamName = match.groupValues[1], teamID = match.groupValues[2])
 }
 
+private const val TIMESTAMP_ATTEMPTS = 10
+private const val TIMESTAMP_FAILURE = "A timestamp was expected but was not found"
+
 private fun run(command: List<String>, workDir: Path? = null) {
+  val (exitCode, output) = runCapturing(command, workDir)
+  check(exitCode == 0) { "${command.first()} failed with exit code $exitCode:\n$output" }
+}
+
+/** Runs [command] and returns its exit code and output. */
+private fun runCapturing(command: List<String>, workDir: Path? = null): Pair<Int, String> {
   val process = ProcessBuilder(command).directory(workDir?.toFile()).redirectErrorStream(true).start()
   val output = process.inputStream.bufferedReader().readText()
   check(process.waitFor(30, TimeUnit.MINUTES)) { "Timeout: ${command.take(3)}" }
-  check(process.exitValue() == 0) { "${command.first()} failed with exit code ${process.exitValue()}:\n$output" }
+  return process.exitValue() to output
 }
 
 /** Runs [command] and returns its output. A failure gives the output too, for example "code object is not signed". */
