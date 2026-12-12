@@ -23,13 +23,32 @@ app="$(echo "$work"/app/*.app)"
 python3 -I "$(dirname "$0")/sign-mac-app.py" "$app" "$RESTUDIO_MAC_SIGN_IDENTITY" "$entitlements"
 
 ditto -c -k --norsrc --keepParent "$app" "$work/notarize.zip"
-result="$(xcrun notarytool submit "$work/notarize.zip" --wait --timeout 3h --output-format json \
-  --issuer "$APPLE_ISSUER_ID" --key-id "$APPLE_KEY_ID" --key "$APPLE_PRIVATE_KEY_FILE")"
+key=(--issuer "$APPLE_ISSUER_ID" --key-id "$APPLE_KEY_ID" --key "$APPLE_PRIVATE_KEY_FILE")
+json_field() { python3 -I -c 'import json, sys; print(json.loads(sys.argv[1])[sys.argv[2]])' "$1" "$2"; }
+
+# A network error ends "notarytool submit --wait", but Apple continues with the submission (12 December 2026). So the
+# script submits once and waits again after a network error.
+for attempt in 1 2 3; do
+  if result="$(xcrun notarytool submit "$work/notarize.zip" --output-format json "${key[@]}")"; then
+    break
+  fi
+  [ "$attempt" -lt 3 ] || exit 1
+  sleep 60
+done
 echo "$result"
-id="$(python3 -I -c 'import json, sys; print(json.loads(sys.argv[1])["id"])' "$result")"
-status="$(python3 -I -c 'import json, sys; print(json.loads(sys.argv[1])["status"])' "$result")"
+id="$(json_field "$result" id)"
+status="In Progress"
+for attempt in 1 2 3 4 5 6; do
+  xcrun notarytool wait "$id" --timeout 3h "${key[@]}" || echo "The wait for the notarization stopped. Attempt $attempt." >&2
+  if result="$(xcrun notarytool info "$id" --output-format json "${key[@]}")"; then
+    echo "$result"
+    status="$(json_field "$result" status)"
+    [ "$status" = "In Progress" ] || break
+  fi
+  sleep 60
+done
 if [ "$status" != Accepted ]; then
-  xcrun notarytool log "$id" --issuer "$APPLE_ISSUER_ID" --key-id "$APPLE_KEY_ID" --key "$APPLE_PRIVATE_KEY_FILE"
+  xcrun notarytool log "$id" "${key[@]}"
   echo "The notarization of $(basename "$sit") failed: $status" >&2
   exit 1
 fi
