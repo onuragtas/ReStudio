@@ -36,7 +36,13 @@ jobs:
           for attempt in 1 2 3 4 5 6; do
             jobs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs" --jq '.jobs[]')"
             no_runner="$(jq -r 'select(.conclusion == "cancelled" and (.runner_name // "") == "") | .name' <<< "$jobs")"
-            failed="$(jq -r 'select(.conclusion == "failure") | .name' <<< "$jobs")"
+            # The mac-patches job fails when the mac job ends without the signed archive, for example without a runner.
+            # That is not a real failure when a job had no runner.
+            if [ -n "$no_runner" ]; then
+              failed="$(jq -r 'select(.conclusion == "failure" and (.name | startswith("mac-patches") | not)) | .name' <<< "$jobs")"
+            else
+              failed="$(jq -r 'select(.conclusion == "failure") | .name' <<< "$jobs")"
+            fi
             if [ -n "$failed" ]; then
               echo "These jobs failed on a runner. The workflow does not run them again:"
               echo "$failed"

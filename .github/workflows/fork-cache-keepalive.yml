@@ -1,0 +1,44 @@
+# Fork only: reads the Bazel disk cache of main, so that GitHub keeps it.
+#
+# GitHub removes a cache entry that no run reads for 7 days. Without the entry, the next release compiles everything
+# again (33 instead of 10 minutes). fork-release.yml saves the entry when it runs on main.
+name: Fork - cache keepalive
+
+on:
+  schedule:
+    - cron: '17 4 */5 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          sparse-checkout: fork
+
+      # The same path and keys as the restore in fork-release.yml. The cache version depends on the path.
+      - name: Read the Bazel disk cache
+        id: cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ runner.temp }}/ide-cache/JetBrains/monorepo-bazel-cache
+          key: bazel-disk-${{ runner.os }}-${{ hashFiles('fork/UPSTREAM_BASE') }}-${{ github.sha }}
+          restore-keys: |
+            bazel-disk-${{ runner.os }}-${{ hashFiles('fork/UPSTREAM_BASE') }}-
+            bazel-disk-${{ runner.os }}-
+
+      - name: Show the entry
+        shell: bash
+        env:
+          KEY: ${{ steps.cache.outputs.cache-matched-key }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::warning::main has no Bazel disk cache. The next release on main compiles everything and saves one."
+          else
+            echo "Read $KEY"
+          fi

@@ -10,6 +10,10 @@ inputs:
   artifacts_dir:
     description: 'The directory that holds the installer'
     required: true
+  overwrite:
+    description: 'Replace an artifact with the same name, for example of an earlier run attempt'
+    required: false
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -30,6 +34,7 @@ runs:
         name: ${{ inputs.name }}
         if-no-files-found: 'error'
         retention-days: 1
+        overwrite: ${{ inputs.overwrite }}
         path: |
           ${{ inputs.artifacts_dir }}/${{ inputs.file }}
           ${{ inputs.artifacts_dir }}/${{ inputs.file }}.sha256

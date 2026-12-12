@@ -9,6 +9,8 @@ The Mac builds the Linux installers for x64 and aarch64 and the macOS installers
 
 Since 10 November 2026, the default release path is the CI workflow. It signs and notarizes the macOS installers with the GitHub secrets (`fork/sign-mac.sh`). The upload from the Mac took 28 minutes for the first release. Use this skill only when the CI cannot make the release.
 
+Start the CI release on main, not with a tag push: `gh workflow run fork-release.yml --repo onuragtas/ReStudio --ref main -f tag=restudio/v<version>`. Only a run on main uses the Bazel disk cache of the earlier releases. A tag push run compiles everything again and takes about 23 minutes more.
+
 A release is public. Get the confirmation of the user for the tag before step 6. A confirmation for an earlier release does not apply to a new one.
 
 ## 1. Check the state

@@ -4,7 +4,11 @@
 # JetBrains/android at github.ref. The fork branch and the release tags do not exist in JetBrains/android, so the
 # checkout fails. This workflow checks out JetBrains/android at the upstream base tag in fork/UPSTREAM_BASE.
 #
-# Start it with a tag push (restudio/v0.1.0) or by hand. A run by hand without a tag builds the installers only.
+# Start a release by hand on main with the tag input:
+#   gh workflow run fork-release.yml --repo onuragtas/ReStudio --ref main -f tag=restudio/v0.1.0
+# A run on main restores and saves the Bazel disk cache of main. A run for a tag push can read only the cache of its
+# own tag and of main, so it compiles everything again (33 instead of 10 minutes, 12 December 2026). A tag push still
+# starts a release. A run by hand without a tag builds the installers only.
 name: Fork - release
 
 on:
@@ -20,6 +24,8 @@ on:
 
 permissions:
   contents: write
+  # The mac-patches job reads the artifact list of the run.
+  actions: read
 
 concurrency:
   group: fork-release-${{ github.ref }}
@@ -119,11 +125,14 @@ jobs:
         shell: bash
         run: docker build . --target intellij_idea --tag intellij_idea
 
-      # The Bazel disk cache keeps the compiled modules between runs. Without it, each run compiles for 24 minutes.
-      # The key changes with each commit, so each successful run saves a new entry. The restore takes the newest
-      # entry of the same upstream base. GitHub removes the oldest entries above 10 GB.
+      # The Bazel disk cache keeps the compiled modules between runs. Without it, the build step takes 33 instead of
+      # 10 minutes. The key changes with each commit. The restore takes the newest entry of the same upstream base.
+      # Only a run on main saves an entry: an entry of an other ref is not visible to the next release, and it takes
+      # space. GitHub removes the oldest entries above 10 GB, and an entry that no run reads for 7 days.
+      # fork-cache-keepalive.yml reads the entry of main each 5 days.
       - name: Restore the Bazel disk cache
-        uses: actions/cache@v6.1.0
+        id: cache
+        uses: actions/cache/restore@v6.1.0
         with:
           path: ${{ runner.temp }}/ide-cache/JetBrains/monorepo-bazel-cache
           key: bazel-disk-${{ runner.os }}-${{ hashFiles('fork/UPSTREAM_BASE') }}-${{ github.sha }}
@@ -142,6 +151,13 @@ jobs:
       - name: Show the cache size
         shell: bash
         run: du -sh "$RUNNER_TEMP"/ide-cache/JetBrains/* || true
+
+      - name: Save the Bazel disk cache
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: ${{ runner.temp }}/ide-cache/JetBrains/monorepo-bazel-cache
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
       - name: Check the bundled plugins
         shell: bash
@@ -255,6 +271,16 @@ jobs:
           fork/sign-mac.sh "dmg/$SIT" platform/build-scripts/tools/mac/scripts/entitlements.xml
           rm "$APPLE_PRIVATE_KEY_FILE"
 
+      # The mac-patches job waits for this artifact, so this step comes before the .dmg. A run attempt again after a
+      # later failure replaces the artifact of the earlier attempt.
+      - name: Upload the archive
+        uses: ./.github/actions/fork-upload
+        with:
+          name: installer-mac${{ matrix.arch }}.sit
+          file: ${{ env.SIT }}
+          artifacts_dir: dmg
+          overwrite: 'true'
+
       # Spotlight indexes a mounted image, and then hdiutil can fail to detach it.
       - name: Turn off Spotlight
         shell: bash
@@ -276,40 +302,90 @@ jobs:
           spctl --assess --type execute --verbose "$mount"/*.app
           hdiutil detach "$mount"
 
-      - name: Upload the archive
-        uses: ./.github/actions/fork-upload
-        with:
-          name: installer-mac${{ matrix.arch }}.sit
-          file: ${{ env.SIT }}
-          artifacts_dir: dmg
-
       - name: Upload the .dmg
         uses: ./.github/actions/fork-upload
         with:
           name: installer-mac${{ matrix.arch }}.dmg
           file: ${{ env.DMG }}
           artifacts_dir: dmg
+          overwrite: 'true'
 
-      # The patch needs the signed .sit, so this job makes it. The release job only uploads it.
+  # The patch needs the signed .sit. This job starts with the mac job and waits for its archive artifact. Then it makes
+  # the patch while the mac job makes the .dmg. In the mac job after the .dmg, the patch took 10 minutes (12 December
+  # 2026). A job that needs the mac job can start only when the whole mac job ends.
+  mac-patches:
+    runs-on: ubuntu-latest
+    needs: distributions
+    if: github.event_name == 'push' || inputs.tag != ''
+    timeout-minutes: 240
+    strategy:
+      matrix:
+        arch: ['-aarch64']
+    env:
+      SIT: ReStudio-${{ needs.distributions.outputs.build }}${{ matrix.arch }}.sit
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          sparse-checkout: |
+            fork
+            updater
+
       - name: Set up Java for the updater
-        if: github.event_name == 'push' || inputs.tag != ''
         uses: actions/setup-java@v5.6.0
         with:
           distribution: temurin
           java-version: '21'
 
-      - name: Make the update patch
-        if: github.event_name == 'push' || inputs.tag != ''
+      # Only an artifact of the current mac job counts. An artifact of an earlier run attempt has an other signature.
+      - name: Wait for the signed archive
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          NAME: installer-mac${{ matrix.arch }}.sit
+          JOB: mac (${{ matrix.arch }})
         run: |
-          mkdir new
-          mv "dmg/$SIT" new/
+          jobs_url="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs"
+          while true; do
+            read -r status started < <(gh api "$jobs_url" --paginate \
+              --jq ".jobs[] | select(.name == \"$JOB\") | \"\(.status) \(.started_at // \"-\")\"")
+            if [ "$started" != "-" ] && [ -n "$started" ]; then
+              found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$NAME" \
+                --jq "[.artifacts[] | select(.created_at >= \"$started\")] | length")
+              if [ "$found" -gt 0 ]; then
+                echo "The mac job uploaded $NAME"
+                break
+              fi
+            fi
+            if [ "$status" = completed ]; then
+              echo "The mac job ended without $NAME" >&2
+              exit 1
+            fi
+            sleep 30
+          done
+
+      - name: Download the signed archive
+        uses: actions/download-artifact@v7.0.0
+        with:
+          name: installer-mac${{ matrix.arch }}.sit
+          path: new
+
+      - name: Make the update patch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # The updater makes the diffs in parallel, one for each processor. For the macOS patch with 4 processors,
+          # 5 GB gave an OutOfMemoryError, 10 GB worked (12 December 2026). The runner has 16 GB.
+          UPDATER_HEAP: 10g
+        # The release job compares the checksum of the source archive with the published archive.
+        # A patch made on Linux from the .sit changes 0.2.11 into exactly 0.2.12 on macOS, with the same permissions,
+        # symbolic links and signature (checked on 12 December 2026).
+        run: |
+          mkdir source
+          mv "new/$SIT.sha256" source/
           fork/make-patches.sh "$GITHUB_REPOSITORY" "${{ needs.distributions.outputs.build }}" new patches
+          [ ! -f patches/patches.txt ] || cp "source/$SIT.sha256" "patches/source-$SIT.sha256"
 
       - name: Upload the update patch
-        if: github.event_name == 'push' || inputs.tag != ''
         uses: actions/upload-artifact@v6.0.0
         with:
           name: patches-mac${{ matrix.arch }}
@@ -382,7 +458,7 @@ jobs:
 
   release:
     runs-on: ubuntu-latest
-    needs: [distributions, mac, smoke-test, linux-patches]
+    needs: [distributions, mac, mac-patches, smoke-test, linux-patches]
     if: github.event_name == 'push' || inputs.tag != ''
     steps:
       - uses: actions/checkout@v6.0.2
@@ -411,6 +487,16 @@ jobs:
           SIGNED: ${{ secrets.MAC_CERTIFICATE_P12 != '' && 'true' || 'false' }}
         run: |
           ls -l dist
+          # A run attempt again of the mac job signs the archive again. A patch from the archive of an earlier
+          # attempt then does not apply to the published archive.
+          for source in patches/*/source-*.sha256; do
+            [ -e "$source" ] || continue
+            name="$(basename "$source")"
+            if ! cmp -s "$source" "dist/${name#source-}"; then
+              echo "The patch is for an other ${name#source-}. Run the mac-patches job again." >&2
+              exit 1
+            fi
+          done
           export PATCHES_DIR="$RUNNER_TEMP/patches"
           fork/merge-patches.sh patches "$PATCHES_DIR"
           fork/publish-release.sh "$GITHUB_REPOSITORY" "$TAG" "$GITHUB_SHA" "$BUILD" dist/*
