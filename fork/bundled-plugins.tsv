@@ -11,10 +11,10 @@ Dart	1212339	511.0.0	3c96609978476b489fb0b6704e0c9899a28eec594f09f1da16b2ada6822
 io.flutter	1212341	98.0.0	1d5f09a8b17ddf95bb89c6fa9835deb6f0dc89a5ac7d95c1b472c429bcecc65e	BSD-3-Clause	path
 PythonCore	1212274	263.7307.200	996f7d28f640692610150b84cb2f86f9304e91c584e3c6035e4f7337a90e3dda	Apache-2.0	bundled
 com.redhat.devtools.lsp4ij	1157565	0.21.0	2ed125cc36620545c226186587d36ca4a8fc7c3db85e1ee5dfe0946b973e6caa	EPL-2.0	path
-dev.restudio.core	https://github.com/onuragtas/ReStudio-langs/releases/download/v0.2.20/core-0.2.20.zip	0.2.20	6638f78049f60f795bc5484a72d0e38c9ceb7d49b4d110c9d97555f3d240c733	ReStudio-langs	path
-dev.restudio.go	https://github.com/onuragtas/ReStudio-langs/releases/download/v0.2.20/go-0.2.20.zip	0.2.20	79ecb72cc318dd2fbaacb420d3569db79030324bc2ab75aa6a55aaa748107af0	ReStudio-langs	path
-dev.restudio.dotnet	https://github.com/onuragtas/ReStudio-langs/releases/download/v0.2.20/dotnet-0.2.20.zip	0.2.20	a9a6b26e75c30f8bf750b21c9abfc29a57fc8d83391f666de0fe1e0c3962b33a	ReStudio-langs	path
-dev.restudio.web	https://github.com/onuragtas/ReStudio-langs/releases/download/v0.2.20/web-0.2.20.zip	0.2.20	7b8571f878527f50a112e4ec5a2383a48fd5d5788b693e8c278baf3d8a07f123	ReStudio-langs	path
-dev.restudio.php	https://github.com/onuragtas/ReStudio-langs/releases/download/v0.2.20/php-0.2.20.zip	0.2.20	170ac2f16ffa22f4eef0a595a0c3543280c959efe46c6389acc7d499dfa36c5d	ReStudio-langs	path
-dev.restudio.spring	https://github.com/onuragtas/ReStudio-langs/releases/download/v0.2.20/spring-0.2.20.zip	0.2.20	4b6a63f91915f69130e265050cf6723e4f6db4aa03389cecc61411e14712e87b	ReStudio-langs	path
-dev.restudio.data	https://github.com/onuragtas/ReStudio-langs/releases/download/v0.2.20/data-0.2.20.zip	0.2.20	8fa95d22f26b74d3848d5fe0cf81f35797bf9d0052cf448be402fdf2c6cdba14	ReStudio-langs	path
+dev.restudio.core	https://github.com/onuragtas/ReStudio-langs/releases/download/v0.2.21/core-0.2.21.zip	0.2.21	c138007ca76d3f4a99e41bb45cc0e36c5c2f35962fc1d83b91a5cf9aa29adf95	ReStudio-langs	path
+dev.restudio.go	https://github.com/onuragtas/ReStudio-langs/releases/download/v0.2.21/go-0.2.21.zip	0.2.21	01beb09b5113b0548cfbd98c6b263c0c98911743271f2fd670515f8b00658983	ReStudio-langs	path
+dev.restudio.dotnet	https://github.com/onuragtas/ReStudio-langs/releases/download/v0.2.21/dotnet-0.2.21.zip	0.2.21	371e8a11372e7fae46f4864ebc8e56f716bef0c4a7f064061bbe91155c1304c7	ReStudio-langs	path
+dev.restudio.web	https://github.com/onuragtas/ReStudio-langs/releases/download/v0.2.21/web-0.2.21.zip	0.2.21	728be8b6531a005bc473ad5f4e463de026016a9470c1d422f212bcbd0d5d8b89	ReStudio-langs	path
+dev.restudio.php	https://github.com/onuragtas/ReStudio-langs/releases/download/v0.2.21/php-0.2.21.zip	0.2.21	f885d053a325972dcfb3c8b83eb120e2b48f354090825888653dc44eba7490c0	ReStudio-langs	path
+dev.restudio.spring	https://github.com/onuragtas/ReStudio-langs/releases/download/v0.2.21/spring-0.2.21.zip	0.2.21	b8ed2dece921197ee941c729c7c50c4696946c596e165336560f2c7ddc0c6809	ReStudio-langs	path
+dev.restudio.data	https://github.com/onuragtas/ReStudio-langs/releases/download/v0.2.21/data-0.2.21.zip	0.2.21	71554a6d595ca615d20562127afd82dc2aa0f9e0b00eda13a4b823c3cd21d349	ReStudio-langs	path
