@@ -42,7 +42,7 @@ public final class DocRenderManager {
    * @see #setDocRenderingEnabled(Editor, Boolean)
    */
   public static boolean isDocRenderingEnabled(@NotNull Editor editor) {
-    if (editor.getEditorKind() == EditorKind.DIFF) return false;
+    if (editor.getEditorKind() == EditorKind.DIFF && !ReStudioDiffDocRender.isManaged(editor)) return false; // ReStudio: comments in a diff
     Boolean value = editor.getUserData(DOC_RENDER_ENABLED);
     boolean enabled;
     try (AccessToken ignored = withExplicitClientId(ClientEditorManager.getClientId(editor))) {

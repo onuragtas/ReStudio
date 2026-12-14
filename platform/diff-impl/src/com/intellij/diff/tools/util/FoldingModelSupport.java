@@ -468,6 +468,7 @@ public class FoldingModelSupport {
   @ApiStatus.Internal
   public static @Nullable FoldRegion addFolding(boolean shouldPlaceholderTextBeEmpty, @NotNull EditorEx editor, int start, int end, boolean expanded) {
     if (start == end) return null;
+    if (ReStudioDiffFolding.yieldsToComment(editor, start, end, expanded)) return null; // ReStudio: rendered doc comments
 
     FoldRegion region;
     if (shouldPlaceholderTextBeEmpty) {
@@ -605,6 +606,7 @@ public class FoldingModelSupport {
     finally {
       myDuringSynchronize = false;
     }
+    if (!expanded) ReStudioDiffFolding.restoreFolds(myEditors); // ReStudio: rendered doc comments
   }
 
   private class MyFoldingListener implements FoldingListener {

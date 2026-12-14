@@ -76,6 +76,10 @@ Her sync PR'ı merge edilmeden önce:
 | `platform/platform-impl/update-checker/src/com/intellij/openapi/updateSettings/impl/PlatformUpdateDialog.java` | Bir satır: patch zinciri yoksa "Download" butonu önce `ReStudioFullUpdate.start`'ı (fork dosyası, aynı dizin) çağırır. `false` dönerse indirme sayfası açılır. | — (tam installer ile güncelleme) |
 | `platform/platform-impl/update-checker/src/com/intellij/openapi/updateSettings/impl/IdeUpdateToolbarWidget.kt` | Bir satır: toolbar'daki update action'ı aynı şekilde önce `ReStudioFullUpdate.start`'ı çağırır. | — (tam installer ile güncelleme) |
 | `platform/platform-impl/update-checker/src/com/intellij/openapi/updateSettings/impl/UpdateCheckerProjectActivity.kt` | Bir satır: açılışta `ReStudioFullUpdate.cleanupAfterUpdate()` kenara alınan eski kurulumu siler. | — (tam installer ile güncelleme) |
+| `platform/lang-impl/src/com/intellij/codeInsight/documentation/render/DocRenderManager.java` | Bir satır: diff editöründe doküman yorumu render'ı `ReStudioDiffDocRender`'ın (fork dosyası, aynı paket) yönettiği editörlerde kapalı sayılmaz. | — (diff'te yorum render'ı) |
+| `platform/lang-impl/resources/intellij.platform.lang.impl.xml` | İki kayıt: `ReStudioDiffDocRender` (`DiffExtension`) ve `ReStudioRenderedDocDefault` ("Render documentation comments" ayarını ilk açılışta bir kez açar). | — (diff'te yorum render'ı) |
+| `platform/diff-impl/src/com/intellij/diff/tools/simple/AlignedDiffModel.kt` | İki satır ve bir import: satır hizalama, render edilmiş yorumun kendi yüksekliğini de hesaba katar (`ReStudioDiffFolding`, fork dosyası). | — (diff'te yorum render'ı) |
+| `platform/diff-impl/src/com/intellij/diff/tools/util/FoldingModelSupport.java` | İki satır: "değişmeyen satırlar" katlaması ile render edilmiş yorum çakışırsa `ReStudioDiffFolding` karar verir. | — (diff'te yorum render'ı) |
 
 ## Yeni sürüm serisine geçiş
 

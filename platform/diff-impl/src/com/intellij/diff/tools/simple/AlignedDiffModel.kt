@@ -7,6 +7,7 @@ import com.intellij.diff.tools.simple.AlignableChange.Companion.getAlignedChange
 import com.intellij.diff.tools.util.SyncScrollSupport
 import com.intellij.diff.tools.util.base.TextDiffSettingsHolder
 import com.intellij.diff.tools.util.base.TextDiffViewerUtil
+import com.intellij.diff.tools.util.ReStudioDiffFolding
 import com.intellij.diff.util.DiffUserDataKeys
 import com.intellij.diff.util.DiffUtil
 import com.intellij.diff.util.Range
@@ -153,6 +154,9 @@ abstract class AlignedDiffModelBase(
     val softWrapListener = MySoftWrapModelListener()
     editor1.softWrapModel.addSoftWrapChangeListener(softWrapListener)
     editor2.softWrapModel.addSoftWrapChangeListener(softWrapListener)
+
+    // ReStudio: a rendered doc comment has its own height
+    ReStudioDiffFolding.onRenderedCommentsChange(listOf(editor1, editor2), this) { scheduleRealignChanges() }
   }
 
   fun scheduleRealignChanges() {
@@ -386,7 +390,7 @@ abstract class AlignedDiffModelBase(
     else {
       editor.offsetToVisualLine(document.getLineStartOffset(endLine), false)
     }
-    return editor.lineHeight * (vLine2 - vLine1)
+    return editor.lineHeight * (vLine2 - vLine1) + ReStudioDiffFolding.extraHeight(editor, startLine, endLine) // ReStudio: rendered doc comments
   }
 
   override fun dispose() {

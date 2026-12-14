@@ -550,6 +550,11 @@ Bugünkü bilgi Faz 0 tablosundaki tek dosyalık probe ölçümü. Özelliklerin
 
 **Bitti kriteri:** Her LSP dili için ölçüm tablosu var, vakalar CI'de çalışıyor, ve her özellik ölçülen projede beklenen sonucu en az %90 veriyor. %90'ın altındaki her özellik için sebep (sunucu sınırı mı, bizim hatamız mı) yazılı.
 
+- [x] Doküman yorumlarının render'ı diff ekranında ve her dilde (istek: Onur, 14 Aralık 2026). Ayar ilk açılışta bir kez açılır. Değişen yorum metin kalır, böylece fark görünür.
+  - Yazıldı: diff (yan yana, tek taraf, unified, üç taraf) için `ReStudioDiffDocRender` ve `ReStudioDiffFolding`; PHP, JS/TS ve Go yorumları için ReStudio-langs `core/doc/`.
+  - Kontrol edildi (14 Aralık 2026): `ReStudioDiffDocRenderTest` 6/6, upstream doc render testleri 19/19, `platform/diff-impl` testleri 200/200, langs `core`, `go`, `php`, `web`, `dotnet` testleri. Gerçek IDE'de editör ve yan yana diff resmine bakıldı (PHP ve Go).
+  - Kontrol edilmedi: gerçek IDE'de unified ve üç taraflı diff, JS/TS diff'i. Merge ekranı kapsam dışı.
+
 ### Faz 9: Java, Lombok ve Spring (IDEA seviyesi hedefi)
 
 Karar (13 Kasım 2026): Spring desteği IntelliJ IDEA Ultimate seviyesini hedefler. Bu, Faz 8'deki "inspection kataloğu yazılmaz" kuralına bir istisnadır. Ultimate'ın Spring plugin'i kapalı kaynak; kodu alınmaz. Kendi plugin'imiz community'deki Java PSI ve UAST üzerine yazılır. Yeni modül: ReStudio-langs `spring/`. Language server değil, IntelliJ plugin'i.

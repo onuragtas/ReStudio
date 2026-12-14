@@ -1610,6 +1610,9 @@
     <highlightingPassFactory implementation="com.intellij.codeInsight.daemon.impl.LocalInspectionsPassFactory"/>
     <highlightingPassFactory implementation="com.intellij.codeInsight.daemon.impl.ShowAutoImportPassFactory"/>
     <highlightingPassFactory implementation="com.intellij.codeInsight.documentation.render.DocRenderPassFactory"/>
+    <!-- ReStudio: doc comments are rendered by default, also in a diff -->
+    <diff.DiffExtension implementation="com.intellij.codeInsight.documentation.render.ReStudioDiffDocRender"/>
+    <applicationInitializedListener implementation="com.intellij.codeInsight.documentation.render.ReStudioRenderedDocDefault"/>
     <highlightingPassFactory implementation="com.intellij.codeInsight.stickyLines.StickyLinesPassFactory"/>
     <highlightingPassFactory implementation="com.intellij.codeInsight.daemon.impl.ExternalToolPassFactory"/>
     <highlightingPassFactory implementation="com.intellij.codeInsight.daemon.impl.WolfPassFactory"/>
