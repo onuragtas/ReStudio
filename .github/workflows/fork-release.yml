@@ -62,6 +62,7 @@ jobs:
     timeout-minutes: 360
     outputs:
       build: ${{ steps.base.outputs.build }}
+      plugins: ${{ steps.plugins.outputs.tag }}
     steps:
       - uses: actions/checkout@v6.0.2
 
@@ -120,6 +121,15 @@ jobs:
         shell: bash
         # The build reads out/restudio-plugins. Without it, the installers have no Dart, Flutter, Python and LSP4IJ.
         run: fork/fetch-bundled-plugins.sh
+
+      - name: Find the tag of the ReStudio plugins
+        id: plugins
+        shell: bash
+        # The UI tests of this tag test the IDE.
+        run: |
+          tag=$(sed -nE 's|.*/ReStudio-langs/releases/download/([^/]+)/.*|\1|p' fork/bundled-plugins.tsv | sort -u)
+          [ "$(wc -l <<< "$tag")" -eq 1 ] && [ -n "$tag" ] || { echo "The plugins have more than one tag, or none: $tag"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Build environment
         shell: bash
@@ -483,11 +493,21 @@ jobs:
           tar -xzf installer/*.tar.gz -C ide --strip-components 1
           fork/smoke-test.sh xvfb-run -a ide/bin/restudio.sh
 
+  # The UI tests of the plugins, on the Linux build of this run. They run during the notarization of the macOS build.
+  # A failed part runs one more time. A second failure stops the release.
+  ui-tests:
+    needs: distributions
+    uses: onuragtas/ReStudio-langs/.github/workflows/ui-tests.yml@main
+    with:
+      ref: ${{ needs.distributions.outputs.plugins }}
+      ide-artifact: installer-linux.tar.gz
+      attempts: 2
+
   release:
     runs-on: ubuntu-latest
     # Not the mac jobs: one of them can wait for a runner after the other one did the work. The first step waits for the
     # .dmg, the last file of the mac job. The job uploads it after the Gatekeeper check.
-    needs: [distributions, mac-patches, smoke-test, linux-patches]
+    needs: [distributions, mac-patches, smoke-test, linux-patches, ui-tests]
     if: github.event_name == 'push' || inputs.tag != ''
     steps:
       - uses: actions/checkout@v6.0.2
