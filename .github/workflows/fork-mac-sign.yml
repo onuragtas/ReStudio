@@ -6,7 +6,8 @@
 #   RESTUDIO_MAC_SIGN_IDENTITY                     The certificate name, "Developer ID Application: <team> (<team ID>)".
 #   APPLE_ISSUER_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY  The App Store Connect API key. APPLE_PRIVATE_KEY is the .p8 content.
 #
-# GitHub stops a job after 15 minutes when it finds no runner. fork-release.yml then starts the next round at once.
+# GitHub stops a job after 15 minutes when it finds no runner. fork-release.yml has more rounds of this workflow, and the
+# first job ends a round at once when an earlier round has the work.
 name: Fork - macOS signing
 
 on:
@@ -16,17 +17,35 @@ on:
         description: The build number of the archive.
         type: string
         required: true
-    outputs:
-      claimed:
-        description: Is "true" when a runner came and took the work. Empty when no runner came.
-        value: ${{ jobs.sign.outputs.claimed }}
 
 permissions:
   contents: read
   actions: read
 
+env:
+  # A run again of the failed jobs is a new attempt with its own claim.
+  CLAIM: mac-claim-aarch64-${{ github.run_attempt }}
+
 jobs:
+  # An output of the sign job cannot tell this: GitHub drops it when one of the two runner types did not come. The trial
+  # run 49636379756 then signed the archive a second time.
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      claims: ${{ steps.claims.outputs.claims }}
+    steps:
+      - id: claims
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          claims="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$CLAIM" --jq .total_count)"
+          echo "Runners with the work: $claims"
+          echo "claims=$claims" >> "$GITHUB_OUTPUT"
+
   sign:
+    needs: check
+    if: needs.check.outputs.claims == '0'
     # Two runner types race for this job, because GitHub has too few Apple silicon runners: a job waited for hours on busy
     # days, and an Intel runner started in 5 seconds (15 December 2026). The first runner claims the work, and the second
     # one stops at once. Nothing waits for the second one (fork/wait-for-mac-artifact.sh).
@@ -36,8 +55,6 @@ jobs:
     # A runner type that does not come makes the run red, also after a good release. GitHub ignores continue-on-error for
     # such a job (checked on 15 December 2026).
     timeout-minutes: 240
-    outputs:
-      claimed: ${{ steps.check.outputs.claimed }}
     strategy:
       fail-fast: false
       matrix:
@@ -51,29 +68,26 @@ jobs:
     steps:
       - run: echo "${{ matrix.runner }}" > "$RUNNER_TEMP/runner.txt"
 
-      # GitHub accepts an artifact name only one time in a run, so exactly one job gets it.
+      # GitHub accepts an artifact name only one time in a round, so exactly one job gets it.
       - name: Claim the work
         id: claim
         continue-on-error: true
         uses: actions/upload-artifact@v6.0.0
         with:
-          name: mac-claim${{ matrix.arch }}-${{ github.run_attempt }}
+          name: ${{ env.CLAIM }}
           path: ${{ runner.temp }}/runner.txt
           retention-days: 1
 
       - name: Check the claim
-        id: check
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          NAME: mac-claim${{ matrix.arch }}-${{ github.run_attempt }}
           OUTCOME: ${{ steps.claim.outcome }}
         run: |
           if [ "$OUTCOME" = success ]; then
             echo "This job has the work."
             echo "CLAIMED=true" >> "$GITHUB_ENV"
-            echo "claimed=true" >> "$GITHUB_OUTPUT"
-          elif [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$NAME" --jq .total_count)" -gt 0 ]; then
+          elif [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$CLAIM" --jq .total_count)" -gt 0 ]; then
             echo "The other runner type came first. This job does nothing."
           else
             echo "The claim failed, and no other job has the work." >&2

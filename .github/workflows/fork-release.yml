@@ -214,8 +214,8 @@ jobs:
           path: ${{ env.ARTIFACTS_DIR }}/macos-dmg-build/
 
   # These jobs sign the macOS archive and make the .dmg. Each one is a round with 15 minutes to find a runner. The next
-  # round starts at once when no runner came. fork-release-retry.yml can start only after the whole run, so without these
-  # rounds it waited 16 minutes for the UI tests (15 December 2026). It is the fallback after the last round.
+  # round starts at once when no runner came, and it does nothing when an earlier round has the work. When no runner comes
+  # in an hour, the run fails. Then run the failed jobs again.
   mac-1:
     needs: distributions
     uses: ./.github/workflows/fork-mac-sign.yml
@@ -225,15 +225,23 @@ jobs:
 
   mac-2:
     needs: [distributions, mac-1]
-    if: ${{ !cancelled() && needs.distributions.result == 'success' && needs.mac-1.outputs.claimed == '' }}
+    if: ${{ !cancelled() && needs.distributions.result == 'success' }}
     uses: ./.github/workflows/fork-mac-sign.yml
     with:
       build: ${{ needs.distributions.outputs.build }}
     secrets: inherit
 
   mac-3:
-    needs: [distributions, mac-1, mac-2]
-    if: ${{ !cancelled() && needs.distributions.result == 'success' && needs.mac-1.outputs.claimed == '' && needs.mac-2.outputs.claimed == '' }}
+    needs: [distributions, mac-2]
+    if: ${{ !cancelled() && needs.distributions.result == 'success' }}
+    uses: ./.github/workflows/fork-mac-sign.yml
+    with:
+      build: ${{ needs.distributions.outputs.build }}
+    secrets: inherit
+
+  mac-4:
+    needs: [distributions, mac-3]
+    if: ${{ !cancelled() && needs.distributions.result == 'success' }}
     uses: ./.github/workflows/fork-mac-sign.yml
     with:
       build: ${{ needs.distributions.outputs.build }}
