@@ -162,7 +162,9 @@ jobs:
         working-directory: dmg
         # The .sit has the ticket already, so build.sh does not staple again.
         # fork/mac-bin/hdiutil detaches the image with force when the normal detach fails.
-        run: PATH="$GITHUB_WORKSPACE/fork/mac-bin:$PATH" STAPLE=false CONTENT_SIGNED="$SIGNED" /bin/bash ./build.sh
+        # CONTENT_SIGNED=false skips a check of the signature in the writable image. It took 108 seconds, and the next
+        # step does the same check in the final .dmg.
+        run: PATH="$GITHUB_WORKSPACE/fork/mac-bin:$PATH" STAPLE=false CONTENT_SIGNED=false /bin/bash ./build.sh
 
       - name: Check Gatekeeper
         if: env.CLAIMED == 'true' && env.SIGNED == 'true'

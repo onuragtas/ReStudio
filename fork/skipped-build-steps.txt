@@ -1,0 +1,16 @@
+# The build steps that a ReStudio release skips, one on each line. ReStudio does not publish their results.
+# .github/workflows/fork-release.yml and the restudio-release skill give this list to intellij.build.skip.build.steps.
+# The names are the constants of BuildOptions.kt. "mac x64" is an operating system and an architecture.
+#
+# The Windows installers. They took 16-18 minutes.
+windows_artifacts
+# The Intel macOS distribution. Its archive used a quarter of the processor time of the packaging.
+mac x64
+# The Maven artifacts with their documentation, for developers of plugins.
+maven_artifacts
+# The plugins that JetBrains publishes on the Marketplace, and their part of the index of the settings search.
+non_bundled_plugins
+# The data for the JetBrains documentation site.
+doc_authoring_assets
+# The software bill of materials.
+sbom

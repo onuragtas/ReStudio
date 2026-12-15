@@ -34,6 +34,8 @@ runs:
         name: ${{ inputs.name }}
         if-no-files-found: 'error'
         retention-days: 1
+        # The installers are compressed already.
+        compression-level: 0
         overwrite: ${{ inputs.overwrite }}
         path: |
           ${{ inputs.artifacts_dir }}/${{ inputs.file }}

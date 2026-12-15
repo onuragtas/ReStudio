@@ -5,7 +5,7 @@ description: Build the ReStudio Linux and macOS installers on the local Mac and 
 
 # ReStudio local release
 
-The Mac builds the Linux installers for x64 and aarch64 and the macOS installers in one build. ReStudio publishes only the Apple silicon (aarch64) macOS installers (decision of 10 November 2026). Then the Mac publishes them as a GitHub release, and it publishes `updates.xml` for the in-IDE update check. The CI workflow `.github/workflows/fork-release.yml` does the same work on GitHub runners. The two use the same scripts in `fork/`.
+The Mac builds the Linux installers for x64 and aarch64 and the Apple silicon (aarch64) macOS installers in one build. ReStudio has no Intel macOS distribution (decision of 10 November 2026). Then the Mac publishes them as a GitHub release, and it publishes `updates.xml` for the in-IDE update check. The CI workflow `.github/workflows/fork-release.yml` does the same work on GitHub runners. The two use the same scripts in `fork/`.
 
 Since 10 November 2026, the default release path is the CI workflow. It signs and notarizes the macOS installers with the GitHub secrets (`fork/sign-mac.sh`). The upload from the Mac took 28 minutes for the first release. Use this skill only when the CI cannot make the release.
 
@@ -38,12 +38,13 @@ fork/fetch-bundled-plugins.sh
 build=$(fork/next-build-number.sh)
 set -a; source ~/.restudio-dev/signing.env; set +a
 export APPLE_PRIVATE_KEY="$(cat "$RESTUDIO_NOTARY_KEY_FILE")"
-./installers.cmd -Dbuild.number="$build" -Drestudio.version=<version> -Dintellij.build.skip.build.steps=windows_artifacts
+skip="$(grep -v '^#' fork/skipped-build-steps.txt | paste -sd , -)"
+./installers.cmd -Dbuild.number="$build" -Drestudio.version=<version> "-Dintellij.build.skip.build.steps=$skip"
 ```
 
 - `-Drestudio.version` is the version of the tag without `restudio/v`, for example `0.2.9`. The IDE shows it in About, on the welcome screen, in the update dialog and in Finder. Without it, the IDE shows the platform version (`2026.3`).
 - `next-build-number.sh` reads the published `updates.xml` and prints a higher number. The IDE shows an update only for a higher build number.
-- ReStudio has no Windows distribution, so the build skips the Windows steps.
+- `fork/skipped-build-steps.txt` lists the steps that make nothing for a ReStudio release. The build skips them.
 - `~/.restudio-dev/signing.env` holds the signing certificate name and the notarization key. It is not in a repository. With it, `ReStudioMacSigning` (`build/src`) signs the macOS distribution with `codesign`, and the build notarizes and staples each `.sit` and `.dmg`. Apple can take from minutes to hours for a notarization. Without the file, the build makes unsigned installers. Then publish without `SIGNED=true` in step 6.
 - Run the build in the background. With a warm Bazel cache, the build took 5 minutes on an M1 Pro (10 November 2026). After an upstream merge, the build compiles all modules again and takes about 40 minutes.
 
@@ -52,7 +53,6 @@ The build writes the installers to `out/idea-ce/artifacts`. A name without `-aar
 - `ReStudio-$build.tar.gz` and `ReStudio-$build-aarch64.tar.gz`: Linux
 - `ReStudio-$build-aarch64.dmg`: macOS
 - `ReStudio-$build-aarch64.sit`: macOS, as a zip archive
-- The build also makes the Intel macOS installers. Do not publish them.
 
 ## 3. Check the installers
 

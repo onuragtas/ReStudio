@@ -69,20 +69,20 @@ jobs:
       - name: Free disk space
         shell: bash
         # The same cleanup as .github/actions/build_ide. The build runs inside Docker.
-        # The removals run in parallel. One after the other, they took 4 minutes (10 November 2026).
+        # The removals run in the background, and no step waits for them. The runner has 85 GB free before them, and the
+        # job needs about 65 GB. With a wait, they took 2 minutes (15 December 2026).
+        # The Docker cleanup runs first, because a later step builds an image.
         run: |
           df -h /
+          (docker image prune --all --force; docker builder prune --all --force) > /dev/null 2>&1
+          sudo apt-get -y clean
           for dir in /usr/share/dotnet /usr/share/swift /usr/share/miniconda /usr/local/lib/android \
             /usr/local/share/boost /usr/local/share/powershell /usr/local/share/chromium /usr/local/lib/node_modules \
             /opt/ghc /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/Ruby /opt/hostedtoolcache/PyPy \
             /opt/hostedtoolcache/Python /opt/hostedtoolcache/go /opt/hostedtoolcache/node /opt/microsoft /opt/google \
-            /imagegeneration /var/cache/apt/archives; do
-            sudo rm -rf "$dir" &
+            /imagegeneration; do
+            sudo nohup rm -rf "$dir" > /dev/null 2>&1 &
           done
-          (docker image prune --all --force; docker builder prune --all --force) > /dev/null 2>&1 &
-          wait
-          sudo apt-get -y clean
-          df -h /
 
       - name: Expand swap
         shell: bash
@@ -152,18 +152,27 @@ jobs:
 
       - name: Build
         shell: bash
-        # ReStudio has no Windows distribution (decision of 9 November 2026). The Windows installer step took 16-18 minutes.
+        # The build skips all that ReStudio does not publish. fork/skipped-build-steps.txt has the list and the reasons.
         run: |
           mkdir -p "$RUNNER_TEMP/ide-cache"
+          skip="$(grep -v '^#' fork/skipped-build-steps.txt | paste -sd , -)"
+          echo "Skipped steps: $skip"
+          cache_entries() { (find "$RUNNER_TEMP/ide-cache/JetBrains/monorepo-bazel-cache" -type f 2> /dev/null || true) | wc -l; }
+          before="$(cache_entries)"
           docker run --rm --user "$(id -u)" --volume "${PWD}:/community" --volume "$RUNNER_TEMP/ide-cache:/home/ide_builder/.cache" intellij_idea \
-            -Dbuild.number=${{ steps.base.outputs.build }} ${{ steps.base.outputs.version }} -Dintellij.build.skip.build.steps=windows_artifacts
+            -Dbuild.number=${{ steps.base.outputs.build }} ${{ steps.base.outputs.version }} "-Dintellij.build.skip.build.steps=$skip"
+          after="$(cache_entries)"
+          echo "The Bazel disk cache had $before files. Now it has $after files."
+          [ "$before" = "$after" ] || echo "CACHE_CHANGED=true" >> "$GITHUB_ENV"
+          df -h /
 
       - name: Show the cache size
         shell: bash
         run: du -sh "$RUNNER_TEMP"/ide-cache/JetBrains/* || true
 
+      # A build with only cache hits has nothing to save. The save takes 30 seconds.
       - name: Save the Bazel disk cache
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && env.CACHE_CHANGED == 'true'
         uses: actions/cache/save@v6.1.0
         with:
           path: ${{ runner.temp }}/ide-cache/JetBrains/monorepo-bazel-cache

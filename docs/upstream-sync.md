@@ -79,6 +79,7 @@ Her sync PR'ı merge edilmeden önce:
 | `platform/lang-impl/src/com/intellij/codeInsight/documentation/render/DocRenderManager.java` | Bir satır: diff editöründe doküman yorumu render'ı `ReStudioDiffDocRender`'ın (fork dosyası, aynı paket) yönettiği editörlerde kapalı sayılmaz. | — (diff'te yorum render'ı) |
 | `platform/lang-impl/resources/intellij.platform.lang.impl.xml` | İki kayıt: `ReStudioDiffDocRender` (`DiffExtension`) ve `ReStudioRenderedDocDefault` ("Render documentation comments" ayarını ilk açılışta bir kez açar). | — (diff'te yorum render'ı) |
 | `platform/diff-impl/src/com/intellij/diff/tools/simple/AlignedDiffModel.kt` | İki satır ve bir import: satır hizalama, render edilmiş yorumun kendi yüksekliğini de hesaba katar (`ReStudioDiffFolding`, fork dosyası). | — (diff'te yorum render'ı) |
+| `platform/build-scripts/tools/mac/scripts/makedmg.sh` | Bir satır: `touch` her dosya için ayrı değil, çok dosya için bir kez çalışır. `.dmg` adımında 106 saniye sürüyordu. | — (release süresi) |
 | `platform/diff-impl/src/com/intellij/diff/tools/util/FoldingModelSupport.java` | İki satır: "değişmeyen satırlar" katlaması ile render edilmiş yorum çakışırsa `ReStudioDiffFolding` karar verir. | — (diff'te yorum render'ı) |
 
 ## Yeni sürüm serisine geçiş

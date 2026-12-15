@@ -107,7 +107,7 @@ generate_DS_Store "$1"
 if [[ -n ${SOURCE_DATE_EPOCH+x} ]]; then
   timestamp=$(date -r "$SOURCE_DATE_EPOCH" +%Y%m%d%H%m)
   log "Updating access and modification times for files and symbolic links in $RESULT_DMG to $timestamp"
-  find "$MOUNT_POINT" -exec touch -amht "$timestamp" '{}' \;
+  find "$MOUNT_POINT" -exec touch -amht "$timestamp" '{}' + # ReStudio: one touch for many files, not one for each file
 fi
 
 
