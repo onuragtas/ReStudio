@@ -200,10 +200,11 @@ jobs:
   #   RESTUDIO_MAC_SIGN_IDENTITY                     The certificate name, "Developer ID Application: <team> (<team ID>)".
   #   APPLE_ISSUER_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY  The App Store Connect API key. APPLE_PRIVATE_KEY is the .p8 content.
   mac:
-    # Apple silicon: the .dmg script checks the launcher only on the same arch. On macos-15-intel, hdiutil could not
-    # detach the image (10 November 2026). If GitHub has no free runner, the job waits 15 minutes and stops. Then run
-    # the failed jobs again.
-    runs-on: macos-latest
+    # An Intel runner signs and packs the Apple silicon app. GitHub has too few Apple silicon runners: a job waited for
+    # hours on busy days, and an Intel runner started in 5 seconds (15 December 2026). The .dmg script runs the launcher
+    # only on the same arch, so this job does not run it. Each second retry uses Apple silicon, for a day without a free
+    # Intel runner. fork-release-retry.yml starts the retries.
+    runs-on: ${{ contains(fromJSON('["2","4","6","8","10","12","14","16","18","20","22"]'), github.run_attempt) && 'macos-latest' || 'macos-15-intel' }}
     needs: distributions
     timeout-minutes: 240
     strategy:
