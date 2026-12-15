@@ -59,7 +59,7 @@ fi
 loaded="$(awk '/Loaded (bundled|custom) plugins:/' "$log")"
 for id in "(Dart," "(io.flutter," "(com.redhat.devtools.lsp4ij," "(PythonCore," "(dev.restudio.core," "(dev.restudio.go," \
   "(dev.restudio.dotnet," "(dev.restudio.web," "(dev.restudio.php," "(dev.restudio.spring," "(dev.restudio.data," \
-  "(Lombook Plugin,"; do
+  "(dev.restudio.gitflow," "(Lombook Plugin,"; do
   if [[ "$loaded" != *"$id"* ]]; then
     echo "The IDE did not load the plugin $id" >&2
     status=1
