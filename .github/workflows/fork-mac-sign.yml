@@ -1,0 +1,186 @@
+# Fork only: one round of the macOS signing for "Fork - release".
+#
+# The Linux build has no codesign. This workflow signs, notarizes and staples the .sit with fork/sign-mac.sh, then makes
+# the .dmg. Without the signing secrets, it makes an unsigned .dmg. The secrets:
+#   MAC_CERTIFICATE_P12, MAC_CERTIFICATE_PASSWORD  The "Developer ID Application" certificate with its key, in base64.
+#   RESTUDIO_MAC_SIGN_IDENTITY                     The certificate name, "Developer ID Application: <team> (<team ID>)".
+#   APPLE_ISSUER_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY  The App Store Connect API key. APPLE_PRIVATE_KEY is the .p8 content.
+#
+# GitHub stops a job after 15 minutes when it finds no runner. fork-release.yml then starts the next round at once.
+name: Fork - macOS signing
+
+on:
+  workflow_call:
+    inputs:
+      build:
+        description: The build number of the archive.
+        type: string
+        required: true
+    outputs:
+      claimed:
+        description: Is "true" when a runner came and took the work. Empty when no runner came.
+        value: ${{ jobs.sign.outputs.claimed }}
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  sign:
+    # Two runner types race for this job, because GitHub has too few Apple silicon runners: a job waited for hours on busy
+    # days, and an Intel runner started in 5 seconds (15 December 2026). The first runner claims the work, and the second
+    # one stops at once. Nothing waits for the second one (fork/wait-for-mac-artifact.sh).
+    # An Intel runner can sign and pack the Apple silicon app. But it cannot run the launcher, so the .dmg script does
+    # that check only on Apple silicon.
+    runs-on: ${{ matrix.runner }}
+    # A runner type that does not come makes the run red, also after a good release. GitHub ignores continue-on-error for
+    # such a job (checked on 15 December 2026).
+    timeout-minutes: 240
+    outputs:
+      claimed: ${{ steps.check.outputs.claimed }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Only Apple silicon. See the upload of the macOS archive in the distributions job of fork-release.yml.
+        arch: ['-aarch64']
+        runner: [macos-latest, macos-15-intel]
+    env:
+      SIT: ReStudio-${{ inputs.build }}${{ matrix.arch }}.sit
+      DMG: ReStudio-${{ inputs.build }}${{ matrix.arch }}.dmg
+      SIGNED: ${{ secrets.MAC_CERTIFICATE_P12 != '' && 'true' || 'false' }}
+    steps:
+      - run: echo "${{ matrix.runner }}" > "$RUNNER_TEMP/runner.txt"
+
+      # GitHub accepts an artifact name only one time in a run, so exactly one job gets it.
+      - name: Claim the work
+        id: claim
+        continue-on-error: true
+        uses: actions/upload-artifact@v6.0.0
+        with:
+          name: mac-claim${{ matrix.arch }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/runner.txt
+          retention-days: 1
+
+      - name: Check the claim
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: mac-claim${{ matrix.arch }}-${{ github.run_attempt }}
+          OUTCOME: ${{ steps.claim.outcome }}
+        run: |
+          if [ "$OUTCOME" = success ]; then
+            echo "This job has the work."
+            echo "CLAIMED=true" >> "$GITHUB_ENV"
+            echo "claimed=true" >> "$GITHUB_OUTPUT"
+          elif [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$NAME" --jq .total_count)" -gt 0 ]; then
+            echo "The other runner type came first. This job does nothing."
+          else
+            echo "The claim failed, and no other job has the work." >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@v6.0.2
+        if: env.CLAIMED == 'true'
+        with:
+          sparse-checkout: |
+            .github/actions/fork-upload
+            fork
+            platform/build-scripts/tools/mac/scripts
+            updater
+
+      - name: Download the .dmg build scripts
+        if: env.CLAIMED == 'true'
+        uses: actions/download-artifact@v7.0.0
+        with:
+          name: dmg-build-scripts
+          path: dmg
+
+      - name: Download the archive
+        if: env.CLAIMED == 'true'
+        uses: actions/download-artifact@v7.0.0
+        with:
+          name: mac${{ matrix.arch }}.sit-unsigned
+          path: dmg
+
+      - name: Import the signing certificate
+        if: env.CLAIMED == 'true' && env.SIGNED == 'true'
+        shell: bash
+        env:
+          MAC_CERTIFICATE_P12: ${{ secrets.MAC_CERTIFICATE_P12 }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/restudio-signing.keychain-db"
+          password="$(uuidgen)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          echo "$MAC_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$MAC_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          # codesign needs the intermediate certificate for the chain.
+          curl -fsSL https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$RUNNER_TEMP/DeveloperIDG2CA.cer"
+          security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$keychain"
+
+      - name: Sign and notarize the archive
+        if: env.CLAIMED == 'true' && env.SIGNED == 'true'
+        shell: bash
+        env:
+          RESTUDIO_MAC_SIGN_IDENTITY: ${{ secrets.RESTUDIO_MAC_SIGN_IDENTITY }}
+          APPLE_ISSUER_ID: ${{ secrets.APPLE_ISSUER_ID }}
+          APPLE_KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+          APPLE_PRIVATE_KEY: ${{ secrets.APPLE_PRIVATE_KEY }}
+        run: |
+          export APPLE_PRIVATE_KEY_FILE="$RUNNER_TEMP/notary-key.p8"
+          printf '%s\n' "$APPLE_PRIVATE_KEY" > "$APPLE_PRIVATE_KEY_FILE"
+          fork/sign-mac.sh "dmg/$SIT" platform/build-scripts/tools/mac/scripts/entitlements.xml
+          rm "$APPLE_PRIVATE_KEY_FILE"
+
+      # The mac-patches job waits for this artifact, so this step comes before the .dmg. A run attempt again after a
+      # later failure replaces the artifact of the earlier attempt.
+      - name: Upload the archive
+        if: env.CLAIMED == 'true'
+        uses: ./.github/actions/fork-upload
+        with:
+          name: installer-mac${{ matrix.arch }}.sit
+          file: ${{ env.SIT }}
+          artifacts_dir: dmg
+          overwrite: 'true'
+
+      # Spotlight indexes a mounted image, and then hdiutil can fail to detach it.
+      - name: Turn off Spotlight
+        if: env.CLAIMED == 'true'
+        shell: bash
+        run: sudo mdutil -a -i off || true
+
+      - name: Build the .dmg
+        if: env.CLAIMED == 'true'
+        shell: bash
+        working-directory: dmg
+        # The .sit has the ticket already, so build.sh does not staple again.
+        # fork/mac-bin/hdiutil detaches the image with force when the normal detach fails.
+        run: PATH="$GITHUB_WORKSPACE/fork/mac-bin:$PATH" STAPLE=false CONTENT_SIGNED="$SIGNED" /bin/bash ./build.sh
+
+      - name: Check Gatekeeper
+        if: env.CLAIMED == 'true' && env.SIGNED == 'true'
+        shell: bash
+        run: |
+          mount="$(mktemp -d)"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "dmg/$DMG"
+          xcrun stapler validate "$mount"/*.app
+          spctl --assess --type execute --verbose "$mount"/*.app
+          # The .dmg step can detach the image with force, so this also checks each file of the app.
+          codesign --verify --deep --strict "$mount"/*.app
+          "$GITHUB_WORKSPACE/fork/mac-bin/hdiutil" detach "$mount"
+
+      - name: Upload the .dmg
+        if: env.CLAIMED == 'true'
+        uses: ./.github/actions/fork-upload
+        with:
+          name: installer-mac${{ matrix.arch }}.dmg
+          file: ${{ env.DMG }}
+          artifacts_dir: dmg
+          overwrite: 'true'
