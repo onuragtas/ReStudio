@@ -2,9 +2,10 @@
 # A wrapper of hdiutil for the .dmg step of .github/workflows/fork-release.yml. The step puts this folder first in PATH.
 #
 # On an Intel runner of GitHub, "hdiutil detach" can fail with "timeout for DiskArbitration expired" in each attempt of
-# makedmg.sh. When a normal detach fails or takes too long, this script prints the programs that use the volume. Then it
-# detaches with -force. A forced detach also writes the open data to the image. The next steps check the image: "hdiutil verify"
-# in makedmg.sh, and the Gatekeeper check of the workflow.
+# makedmg.sh. When a normal detach fails or takes too long, this script detaches with -force. A forced detach also writes
+# the open data to the image. The next steps check the image: "hdiutil verify" in makedmg.sh, and the Gatekeeper check of
+# the workflow.
+# Run no command between the two that reads the volume or the mounts. "mount" waited for 7 minutes there (v0.2.24).
 # All other commands go to the hdiutil of the system without a change.
 set -uo pipefail
 
@@ -12,22 +13,28 @@ if [ "${1:-}" != detach ]; then
   exec /usr/bin/hdiutil "$@"
 fi
 # A failing detach waits for more than 7 minutes (v0.2.23, 15 December 2026), and no program used the volume. A detach that
-# works needs a few seconds, so this stops it after 30 seconds.
-/usr/bin/hdiutil "$@" &
-pid=$!
-for ((i = 0; i < 30; i++)); do
-  kill -0 "$pid" 2>/dev/null || break
-  sleep 1
-done
-kill "$pid" 2>/dev/null
-if wait "$pid"; then
-  exit 0
-fi
+# works needs a few seconds. So each detach has a limit. The script does not wait for the end of a stopped hdiutil,
+# because it can ignore the signal while it waits for the disk.
+hdiutil="${RESTUDIO_HDIUTIL:-/usr/bin/hdiutil}"
+run_with_limit() {
+  local limit="$1" result i
+  shift
+  result="$(mktemp)"
+  ("$@"; echo "$?" > "$result") &
+  for ((i = 0; i < limit; i++)); do
+    if [ -s "$result" ]; then return "$(cat "$result")"; fi
+    sleep 1
+  done
+  pkill -KILL -P "$!"
+  echo "No end after $limit seconds: $*" >&2
+  return 124
+}
+
+run_with_limit 30 "$hdiutil" "$@" && exit 0
 
 target="${2:-}"
-volume="$(mount | sed -n "s|^${target}[s0-9]* on \(.*\) (.*|\1|p" | head -1)"
-[ -d "$target" ] && volume="$target"
-echo "The detach of $target failed. These programs use ${volume:-the volume}:" >&2
-[ -n "$volume" ] && sudo -n lsof +f -- "$volume" 2>/dev/null | head -20 >&2
-sync
-exec /usr/bin/hdiutil detach -force "$target"
+for attempt in 1 2 3; do
+  date "+%H:%M:%S Forced detach of $target, attempt $attempt" >&2
+  run_with_limit 60 "$hdiutil" detach -force "$target" && exit 0
+done
+exit 1
