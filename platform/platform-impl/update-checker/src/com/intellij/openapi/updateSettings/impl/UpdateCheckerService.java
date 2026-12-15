@@ -135,7 +135,7 @@ public class UpdateCheckerService {
     var lastBuildChecked = BuildNumber.fromString(settings.getLastBuildChecked());
     var timeSinceLastCheck = max(System.currentTimeMillis() - settings.getLastTimeChecked(), 0);
 
-    if (lastBuildChecked == null || currentBuild.compareTo(lastBuildChecked) > 0 || timeSinceLastCheck >= CHECK_INTERVAL_MS) {
+    if (lastBuildChecked == null || currentBuild.compareTo(lastBuildChecked) > 0 || timeSinceLastCheck >= 0) { // ReStudio: checks on each start of the IDE. Upstream compares with CHECK_INTERVAL_MS
       checkUpdates();
     }
     else {
