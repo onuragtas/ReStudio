@@ -42,12 +42,14 @@ object ReStudioBranding {
   /**
    * The VM options that the launchers add.
    * - `idea.updates.url`: the IDE reads the ReStudio update metadata, not the JetBrains metadata.
+   * - `ide.updates.check.interval.minutes`: an open IDE checks for updates each hour. The default is one day.
    * - `promo.ignore.suggested.ide`: the editor does not suggest a JetBrains IDE for a file type.
    * - `idea.ultimate.features.hints.enabled`: no IntelliJ IDEA Ultimate promotions, for example the locked Spring
    *   generator in New Project and the Database, Kubernetes and Profiler pages in the settings (`java/java-promo`).
    */
   val VM_OPTIONS: List<String> = listOf(
     "-Didea.updates.url=$UPDATES_URL",
+    "-Dide.updates.check.interval.minutes=60",
     "-Dpromo.ignore.suggested.ide=true",
     "-Didea.ultimate.features.hints.enabled=false",
   )
