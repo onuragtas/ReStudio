@@ -1,7 +1,8 @@
 # Fork only: runs the failed jobs of "Fork - release" again when GitHub had no free runner for them.
 #
 # GitHub stops a job after 15 minutes when it finds no runner, for example no macOS arm64 runner. Then the job is
-# cancelled and has no runner name. This workflow starts the failed jobs again at once and waits for them, for up to
+# cancelled and has no runner name. Two runner types race for the mac job, so one mac job without a runner is normal when
+# the other one did the work. This workflow starts the failed jobs again at once and waits for them, for up to
 # 5.5 hours. One round takes about 16 minutes. GitHub looks for a runner only in these 15 minutes, so a pause between two
 # rounds loses time.
 # It does not run a job again after a real failure: the job of a real failure has a runner name.
@@ -40,10 +41,14 @@ jobs:
             attempt=$((attempt + 1))
             jobs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs" --jq '.jobs[]')"
             no_runner="$(jq -r 'select(.conclusion == "cancelled" and (.runner_name // "") == "") | .name' <<< "$jobs")"
+            # A successful mac job did the work, or it came second. Then the other one did the work or failed.
+            if [ -n "$(jq -r 'select(.conclusion == "success" and (.name | startswith("mac ("))) | .name' <<< "$jobs")" ]; then
+              no_runner="$(grep -v '^mac (' <<< "$no_runner" || true)"
+            fi
             # The mac-patches job fails when the mac job ends without the signed archive, for example without a runner.
             # That is not a real failure when a job had no runner.
             if [ -n "$no_runner" ]; then
-              failed="$(jq -r 'select(.conclusion == "failure" and (.name | startswith("mac-patches") | not)) | .name' <<< "$jobs")"
+              failed="$(jq -r 'select(.conclusion == "failure" and (.name | startswith("mac-patches") | not) and .name != "release") | .name' <<< "$jobs")"
             else
               failed="$(jq -r 'select(.conclusion == "failure") | .name' <<< "$jobs")"
             fi

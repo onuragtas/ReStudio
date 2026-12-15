@@ -200,23 +200,57 @@ jobs:
   #   RESTUDIO_MAC_SIGN_IDENTITY                     The certificate name, "Developer ID Application: <team> (<team ID>)".
   #   APPLE_ISSUER_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY  The App Store Connect API key. APPLE_PRIVATE_KEY is the .p8 content.
   mac:
-    # An Intel runner signs and packs the Apple silicon app. GitHub has too few Apple silicon runners: a job waited for
-    # hours on busy days, and an Intel runner started in 5 seconds (15 December 2026). The .dmg script runs the launcher
-    # only on the same arch, so this job does not run it. Each second retry uses Apple silicon, for a day without a free
-    # Intel runner. fork-release-retry.yml starts the retries.
-    runs-on: ${{ contains(fromJSON('["2","4","6","8","10","12","14","16","18","20","22"]'), github.run_attempt) && 'macos-latest' || 'macos-15-intel' }}
+    # Two runner types race for this job, because GitHub has too few Apple silicon runners: a job waited for hours on busy
+    # days, and an Intel runner started in 5 seconds (15 December 2026). The first runner claims the work, and the second
+    # one stops at once. A runner type that does not come stops after 15 minutes, and then the run shows as cancelled,
+    # also after a successful release. Nothing waits for that job (fork/wait-for-mac-artifact.sh).
+    # An Intel runner can sign and pack the Apple silicon app. But it cannot run the launcher, so the .dmg script does
+    # that check only on Apple silicon.
+    runs-on: ${{ matrix.runner }}
     needs: distributions
     timeout-minutes: 240
     strategy:
+      fail-fast: false
       matrix:
         # Only Apple silicon. See the upload of the macOS archive in the distributions job.
         arch: ['-aarch64']
+        runner: [macos-latest, macos-15-intel]
     env:
       SIT: ReStudio-${{ needs.distributions.outputs.build }}${{ matrix.arch }}.sit
       DMG: ReStudio-${{ needs.distributions.outputs.build }}${{ matrix.arch }}.dmg
       SIGNED: ${{ secrets.MAC_CERTIFICATE_P12 != '' && 'true' || 'false' }}
     steps:
+      - run: echo "${{ matrix.runner }}" > "$RUNNER_TEMP/runner.txt"
+
+      # GitHub accepts an artifact name only one time in a run, so exactly one job gets it.
+      - name: Claim the work
+        id: claim
+        continue-on-error: true
+        uses: actions/upload-artifact@v6.0.0
+        with:
+          name: mac-claim${{ matrix.arch }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/runner.txt
+          retention-days: 1
+
+      - name: Check the claim
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: mac-claim${{ matrix.arch }}-${{ github.run_attempt }}
+          OUTCOME: ${{ steps.claim.outcome }}
+        run: |
+          if [ "$OUTCOME" = success ]; then
+            echo "This job has the work."
+            echo "CLAIMED=true" >> "$GITHUB_ENV"
+          elif [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$NAME" --jq .total_count)" -gt 0 ]; then
+            echo "The other runner type came first. This job does nothing."
+          else
+            echo "The claim failed, and no other job has the work." >&2
+            exit 1
+          fi
+
       - uses: actions/checkout@v6.0.2
+        if: env.CLAIMED == 'true'
         with:
           sparse-checkout: |
             .github/actions/fork-upload
@@ -225,19 +259,21 @@ jobs:
             updater
 
       - name: Download the .dmg build scripts
+        if: env.CLAIMED == 'true'
         uses: actions/download-artifact@v7.0.0
         with:
           name: dmg-build-scripts
           path: dmg
 
       - name: Download the archive
+        if: env.CLAIMED == 'true'
         uses: actions/download-artifact@v7.0.0
         with:
           name: mac${{ matrix.arch }}.sit-unsigned
           path: dmg
 
       - name: Import the signing certificate
-        if: env.SIGNED == 'true'
+        if: env.CLAIMED == 'true' && env.SIGNED == 'true'
         shell: bash
         env:
           MAC_CERTIFICATE_P12: ${{ secrets.MAC_CERTIFICATE_P12 }}
@@ -259,7 +295,7 @@ jobs:
           security find-identity -v -p codesigning "$keychain"
 
       - name: Sign and notarize the archive
-        if: env.SIGNED == 'true'
+        if: env.CLAIMED == 'true' && env.SIGNED == 'true'
         shell: bash
         env:
           RESTUDIO_MAC_SIGN_IDENTITY: ${{ secrets.RESTUDIO_MAC_SIGN_IDENTITY }}
@@ -275,6 +311,7 @@ jobs:
       # The mac-patches job waits for this artifact, so this step comes before the .dmg. A run attempt again after a
       # later failure replaces the artifact of the earlier attempt.
       - name: Upload the archive
+        if: env.CLAIMED == 'true'
         uses: ./.github/actions/fork-upload
         with:
           name: installer-mac${{ matrix.arch }}.sit
@@ -284,17 +321,19 @@ jobs:
 
       # Spotlight indexes a mounted image, and then hdiutil can fail to detach it.
       - name: Turn off Spotlight
+        if: env.CLAIMED == 'true'
         shell: bash
         run: sudo mdutil -a -i off || true
 
       - name: Build the .dmg
+        if: env.CLAIMED == 'true'
         shell: bash
         working-directory: dmg
         # The .sit has the ticket already, so build.sh does not staple again.
         run: STAPLE=false CONTENT_SIGNED="$SIGNED" /bin/bash ./build.sh
 
       - name: Check Gatekeeper
-        if: env.SIGNED == 'true'
+        if: env.CLAIMED == 'true' && env.SIGNED == 'true'
         shell: bash
         run: |
           mount="$(mktemp -d)"
@@ -304,6 +343,7 @@ jobs:
           hdiutil detach "$mount"
 
       - name: Upload the .dmg
+        if: env.CLAIMED == 'true'
         uses: ./.github/actions/fork-upload
         with:
           name: installer-mac${{ matrix.arch }}.dmg
@@ -337,32 +377,11 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      # Only an artifact of the current mac job counts. An artifact of an earlier run attempt has an other signature.
       - name: Wait for the signed archive
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          NAME: installer-mac${{ matrix.arch }}.sit
-          JOB: mac (${{ matrix.arch }})
-        run: |
-          jobs_url="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs"
-          while true; do
-            read -r status started < <(gh api "$jobs_url" --paginate \
-              --jq ".jobs[] | select(.name == \"$JOB\") | \"\(.status) \(.started_at // \"-\")\"")
-            if [ "$started" != "-" ] && [ -n "$started" ]; then
-              found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$NAME" \
-                --jq "[.artifacts[] | select(.created_at >= \"$started\")] | length")
-              if [ "$found" -gt 0 ]; then
-                echo "The mac job uploaded $NAME"
-                break
-              fi
-            fi
-            if [ "$status" = completed ]; then
-              echo "The mac job ended without $NAME" >&2
-              exit 1
-            fi
-            sleep 30
-          done
+        run: fork/wait-for-mac-artifact.sh "installer-mac${{ matrix.arch }}.sit"
 
       - name: Download the signed archive
         uses: actions/download-artifact@v7.0.0
@@ -459,12 +478,20 @@ jobs:
 
   release:
     runs-on: ubuntu-latest
-    needs: [distributions, mac, mac-patches, smoke-test, linux-patches]
+    # Not the mac jobs: one of them can wait for a runner after the other one did the work. The first step waits for the
+    # .dmg, the last file of the mac job. The job uploads it after the Gatekeeper check.
+    needs: [distributions, mac-patches, smoke-test, linux-patches]
     if: github.event_name == 'push' || inputs.tag != ''
     steps:
       - uses: actions/checkout@v6.0.2
         with:
           sparse-checkout: fork
+
+      - name: Wait for the .dmg
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: fork/wait-for-mac-artifact.sh installer-mac-aarch64.dmg
 
       - name: Download the installers
         uses: actions/download-artifact@v7.0.0
