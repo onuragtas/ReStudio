@@ -202,11 +202,15 @@ jobs:
   mac:
     # Two runner types race for this job, because GitHub has too few Apple silicon runners: a job waited for hours on busy
     # days, and an Intel runner started in 5 seconds (15 December 2026). The first runner claims the work, and the second
-    # one stops at once. A runner type that does not come stops after 15 minutes, and then the run shows as cancelled,
-    # also after a successful release. Nothing waits for that job (fork/wait-for-mac-artifact.sh).
+    # one stops at once. A runner type that does not come stops after 15 minutes. Nothing waits for that job
+    # (fork/wait-for-mac-artifact.sh).
     # An Intel runner can sign and pack the Apple silicon app. But it cannot run the launcher, so the .dmg script does
     # that check only on Apple silicon.
     runs-on: ${{ matrix.runner }}
+    # The Apple silicon runner is the one that often does not come. Without this, the run is red after a good release.
+    # A real failure still stops the release, because the release job needs the .dmg. The Intel job has no such
+    # setting, so fork-release-retry.yml can run it again when no runner type comes.
+    continue-on-error: ${{ matrix.runner == 'macos-latest' }}
     needs: distributions
     timeout-minutes: 240
     strategy:
