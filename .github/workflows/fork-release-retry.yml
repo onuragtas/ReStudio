@@ -40,7 +40,9 @@ jobs:
           while [ "$SECONDS" -lt 19800 ]; do
             attempt=$((attempt + 1))
             jobs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs" --jq '.jobs[]')"
-            no_runner="$(jq -r 'select(.conclusion == "cancelled" and (.runner_name // "") == "") | .name' <<< "$jobs")"
+            # GitHub gives up after 15 minutes. A shorter wait means that a person cancelled the run.
+            no_runner="$(jq -r 'select(.conclusion == "cancelled" and (.runner_name // "") == ""
+              and (.completed_at | fromdate) - (.created_at | fromdate) >= 840) | .name' <<< "$jobs")"
             # A successful mac job did the work, or it came second. Then the other one did the work or failed.
             if [ -n "$(jq -r 'select(.conclusion == "success" and (.name | startswith("mac ("))) | .name' <<< "$jobs")" ]; then
               no_runner="$(grep -v '^mac (' <<< "$no_runner" || true)"
