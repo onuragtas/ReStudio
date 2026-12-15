@@ -330,7 +330,8 @@ jobs:
         shell: bash
         working-directory: dmg
         # The .sit has the ticket already, so build.sh does not staple again.
-        run: STAPLE=false CONTENT_SIGNED="$SIGNED" /bin/bash ./build.sh
+        # fork/mac-bin/hdiutil detaches the image with force when the normal detach fails.
+        run: PATH="$GITHUB_WORKSPACE/fork/mac-bin:$PATH" STAPLE=false CONTENT_SIGNED="$SIGNED" /bin/bash ./build.sh
 
       - name: Check Gatekeeper
         if: env.CLAIMED == 'true' && env.SIGNED == 'true'
@@ -340,7 +341,9 @@ jobs:
           hdiutil attach -nobrowse -readonly -mountpoint "$mount" "dmg/$DMG"
           xcrun stapler validate "$mount"/*.app
           spctl --assess --type execute --verbose "$mount"/*.app
-          hdiutil detach "$mount"
+          # The .dmg step can detach the image with force, so this also checks each file of the app.
+          codesign --verify --deep --strict "$mount"/*.app
+          "$GITHUB_WORKSPACE/fork/mac-bin/hdiutil" detach "$mount"
 
       - name: Upload the .dmg
         if: env.CLAIMED == 'true'
