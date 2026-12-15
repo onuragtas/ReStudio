@@ -2,8 +2,8 @@
 # A wrapper of hdiutil for the .dmg step of .github/workflows/fork-release.yml. The step puts this folder first in PATH.
 #
 # On an Intel runner of GitHub, "hdiutil detach" can fail with "timeout for DiskArbitration expired" in each attempt of
-# makedmg.sh. When a normal detach fails, this script prints the programs that use the volume, and then it detaches
-# with -force. A forced detach also writes the open data to the image. The next steps check the image: "hdiutil verify"
+# makedmg.sh. When a normal detach fails or takes too long, this script prints the programs that use the volume. Then it
+# detaches with -force. A forced detach also writes the open data to the image. The next steps check the image: "hdiutil verify"
 # in makedmg.sh, and the Gatekeeper check of the workflow.
 # All other commands go to the hdiutil of the system without a change.
 set -uo pipefail
@@ -11,7 +11,16 @@ set -uo pipefail
 if [ "${1:-}" != detach ]; then
   exec /usr/bin/hdiutil "$@"
 fi
-if /usr/bin/hdiutil "$@"; then
+# A failing detach waits for more than 7 minutes (v0.2.23, 15 December 2026), and no program used the volume. A detach that
+# works needs a few seconds, so this stops it after 30 seconds.
+/usr/bin/hdiutil "$@" &
+pid=$!
+for ((i = 0; i < 30; i++)); do
+  kill -0 "$pid" 2>/dev/null || break
+  sleep 1
+done
+kill "$pid" 2>/dev/null
+if wait "$pid"; then
   exit 0
 fi
 
