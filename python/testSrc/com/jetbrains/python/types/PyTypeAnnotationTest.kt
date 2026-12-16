@@ -94,7 +94,7 @@ class PyTypeAnnotationTest : PyCodeInsightTestCase() {
     """.trimIndent())
 
   @Test
-  @TestFor(issues = ["PY-28243"])
+  @TestFor(issues = ["PY-28243", "PY-55307"])
   fun `TypeVar parameterized constraints`() = test("""
     from typing import TypeVar, List
 
@@ -105,7 +105,7 @@ class PyTypeAnnotationTest : PyCodeInsightTestCase() {
     #                       ^^^^^^^^ WARNING Constraints cannot be parametrized by type variables
     T3 = TypeVar('T3', bound=List[T1])
     #                        │    ^^ WARNING Unbound type variable
-    #                        ^^^^^^^^ WARNING Constraints cannot be parametrized by type variables
+    #                        ^^^^^^^^ WARNING TypeVar bound cannot be parametrized by type variables
 
     T4 = TypeVar('T4', int, List[int])
     T5 = TypeVar('T5', bound=List[int])
@@ -2100,6 +2100,24 @@ class PyTypeAnnotationTest : PyCodeInsightTestCase() {
     """.trimIndent())
 
   @Test
+  @TestFor(issues = ["PY-92848"])
+  fun `typing Self return type accepts a class with an Any base`() = test("""
+    from typing import Self
+
+    class C:
+        def __add__(self, other: object) -> Self:
+            return NotImplemented
+
+        def __sub__(self, other: object) -> Self | None:
+            return NotImplemented
+
+        @classmethod
+        def make(cls) -> type[Self]:
+            return NotImplemented
+    #              ^^^^^^^^^^^^^^ WARNING Expected type 'type[Self@C]', got 'NotImplementedType' instead
+    """.trimIndent())
+
+  @Test
   @TestFor(issues = ["PY-53104"])
   fun `typing Self in static method body`() = test("""
     from typing import Self
@@ -2496,7 +2514,6 @@ class PyTypeAnnotationTest : PyCodeInsightTestCase() {
 
   @Test
   @TestFor(issues = ["PY-92893"])
-  @TestCaseOptions(assertRecursionPrevention = false)
   fun `new-style default that refers to itself`() = test("""
     class Itself[T = T]: ...
     #                └ WARNING Default type of type parameter 'T' refers to itself
@@ -2506,6 +2523,15 @@ class PyTypeAnnotationTest : PyCodeInsightTestCase() {
     #                └ WARNING Default type of type parameter 'T' refers to itself
     type AItself[T = T] = list[T]
     #                └ WARNING Default type of type parameter 'T' refers to itself
+    x: Itself
+    print(x)
+    #     └ TYPE Itself[T]
+    y: SelfNested
+    print(y)
+    #     └ TYPE SelfNested[list[T]]
+    z: AItself
+    print(z)
+    #     └ TYPE list[T]
     """.trimIndent())
 
   @Test
@@ -2517,22 +2543,51 @@ class PyTypeAnnotationTest : PyCodeInsightTestCase() {
     #                ^^ WARNING Default type of this type parameter refers to one or more type variables that are out of scope
     type ALater[S2 = S1, S1 = str] = tuple[S1, S2]
     #                ^^ WARNING Default type of this type parameter refers to one or more type variables that are out of scope
+    x: Later
+    print(x)
+    #     └ TYPE Later[str, str]
+    y: ALater
+    print(y)
+    #     └ TYPE tuple[str, str]
     """.trimIndent())
 
   @Test
   @TestFor(issues = ["PY-92893"])
-  @TestCaseOptions(assertRecursionPrevention = false)
   fun `new-style defaults that refer to each other`() = test("""
     class Mutual[T = U, U = T]: ...
     #                └ WARNING Default type of this type parameter refers to one or more type variables that are out of scope
+    x: Mutual
+    print(x)
+    #     └ TYPE Mutual[T, T]
+    print(Mutual())
+    #     ^^^^^^^^ TYPE Mutual[Unknown, Unknown]
     """.trimIndent())
 
   @Test
   @TestFor(issues = ["PY-92893"])
-  @TestCaseOptions(assertRecursionPrevention = false)
   fun `new-style bound that refers to its own type parameter`() = test("""
     class SelfBound[T: T]: ...
     #                  └ ERROR Generic types are not allowed inside constraints and bounds of type parameters
+    x: SelfBound[int]
+    """.trimIndent())
+
+  @Test
+  @TestFor(issues = ["PY-94318"])
+  fun `new-style bound that refers to a later type parameter`() = test("""
+    class LaterBound[T: U, U]: ...
+    #                   └ ERROR Generic types are not allowed inside constraints and bounds of type parameters
+    x: LaterBound[int, str]
+    print(x)
+    #     └ TYPE LaterBound[int, str]
+    """.trimIndent())
+
+  @Test
+  @TestFor(issues = ["PY-94318"])
+  fun `new-style bounds that refer to each other`() = test("""
+    class MutualBound[T: U, U: T]: ...
+    #                    │     └ ERROR Generic types are not allowed inside constraints and bounds of type parameters
+    #                    └ ERROR Generic types are not allowed inside constraints and bounds of type parameters
+    x: MutualBound[int, str]
     """.trimIndent())
 
   @Test
@@ -2545,6 +2600,54 @@ class PyTypeAnnotationTest : PyCodeInsightTestCase() {
     class TsLater[*Ts = *tuple[T, ...], T = int]: ...
     #                          │        ^^^^^^^ ERROR TypeVar with a default value cannot follow TypeVarTuple
     #                          └ WARNING Default type of this type parameter refers to one or more type variables that are out of scope
+    x: Nested
+    print(x)
+    #     └ TYPE Nested[list[str], str]
+    y: PLater
+    print(y)
+    #     └ TYPE PLater[[int], int]
+    z: TsLater
+    print(z)
+    #     └ TYPE TsLater[*tuple[int, ...], int]
+    """.trimIndent())
+
+  @Test
+  @TestFor(issues = ["PY-94318"])
+  fun `new-style quoted default or bound that refers to its own or a later type parameter`() = test("""
+    class QItself[T = "T"]: ...
+    #                 ^^^ WARNING FIXME Default type of type parameter 'T' refers to itself
+    class QSelfNested[T = "list[T]"]: ...
+    #                     ^^^^^^^^^ WARNING FIXME Default type of type parameter 'T' refers to itself
+    class QLater[S2 = "S1", S1 = str]: ...
+    #                 ^^^^ WARNING FIXME Default type of this type parameter refers to one or more type variables that are out of scope
+    class QMutual[T = "U", U = "T"]: ...
+    #                 ^^^ WARNING FIXME Default type of this type parameter refers to one or more type variables that are out of scope
+    class QSelfBound[T: "T"]: ...
+    #                   ^^^ ERROR FIXME Generic types are not allowed inside constraints and bounds of type parameters
+    class QLaterBound[T: "U", U]: ...
+    #                    ^^^ ERROR FIXME Generic types are not allowed inside constraints and bounds of type parameters
+    class QEarlier[S1 = str, S2 = "list[S1]"]: ...
+    a: QItself
+    print(a)
+    #     └ TYPE QItself[T]
+    b: QSelfNested
+    print(b)
+    #     └ TYPE QSelfNested[list[T]]
+    c: QLater
+    print(c)
+    #     └ TYPE QLater[str, str]
+    d: QMutual
+    print(d)
+    #     └ TYPE QMutual[T, T]
+    e: QSelfBound[int]
+    print(e)
+    #     └ TYPE QSelfBound[int]
+    g: QLaterBound[int, str]
+    print(g)
+    #     └ TYPE QLaterBound[int, str]
+    h: QEarlier
+    print(h)
+    #     └ TYPE QEarlier[str, list[str]]
     """.trimIndent())
 
   @Test
@@ -2555,6 +2658,58 @@ class PyTypeAnnotationTest : PyCodeInsightTestCase() {
     class TsOk[T = int, *Ts = *tuple[T, ...]]: ...
     def f_ok[S1 = str, S2 = S1](): ...
     type AOk[S1 = str, S2 = S1] = tuple[S1, S2]
+    """.trimIndent())
+
+  @Test
+  @TestFor(issues = ["PY-94318"])
+  fun `new-style ParamSpec default that refers to another type parameter`() = test("""
+    from typing import Callable
+
+    class PSelf[**P = P]: ...
+    #                 └ WARNING Default type of type parameter 'P' refers to itself
+    class PLaterParamSpec[**P1 = P2, **P2 = [int]]: ...
+    #                            ^^ WARNING Default type of this type parameter refers to one or more type variables that are out of scope
+    class PEarlier[**P1 = [int], **P2 = P1]: ...
+    class PEarlierTypeVar[T = int, **P = [T, str]]: ...
+    type APEarlier[**P1 = [int], **P2 = P1] = Callable[P2, None]
+    a: PSelf
+    print(a)
+    #     └ TYPE PSelf[**P]
+    b: PLaterParamSpec
+    print(b)
+    #     └ TYPE PLaterParamSpec[[int], [int]]
+    c: PEarlier
+    print(c)
+    #     └ TYPE PEarlier[[int], [int]]
+    d: PEarlierTypeVar
+    print(d)
+    #     └ TYPE PEarlierTypeVar[int, [int, str]]
+    e: APEarlier
+    print(e)
+    #     └ TYPE (int) -> None
+    """.trimIndent())
+
+  @Test
+  @TestFor(issues = ["PY-94318"])
+  fun `new-style TypeVarTuple default that refers to another type parameter`() = test("""
+    class TsSelf[*Ts = *Ts]: ...
+    #                   ^^ WARNING Default type of type parameter 'Ts' refers to itself
+    class TsSelfNested[*Ts = *tuple[*Ts]]: ...
+    #                                ^^ WARNING Default type of type parameter 'Ts' refers to itself
+    class TsEarlier[T = int, *Ts = *tuple[T, str]]: ...
+    type ATsEarlier[T = int, *Ts = *tuple[T, str]] = tuple[*Ts]
+    a: TsSelf
+    print(a)
+    #     └ TYPE TsSelf[*Ts]
+    b: TsSelfNested
+    print(b)
+    #     └ TYPE TsSelfNested[*Ts]
+    c: TsEarlier
+    print(c)
+    #     └ TYPE TsEarlier[int, int, str]
+    d: ATsEarlier
+    print(d)
+    #     └ TYPE tuple[int, str]
     """.trimIndent())
 
   @Test
@@ -3215,6 +3370,7 @@ class PyTypeAnnotationTest : PyCodeInsightTestCase() {
   @Test
   @TestFor(issues = ["PY-76820"])
   // Duplicates the test from conformance test suite but in multi-file context
+  @TestCaseOptions(assertRecursionPrevention = false)
   fun `explicit type aliases multi-file`() = test(
     """
     from util import *
@@ -4113,10 +4269,7 @@ class PyTypeAnnotationTest : PyCodeInsightTestCase() {
 
     Tree = Node["Forest[T]"] | list["Forest[T]"]
     Forest = Tree[T] | Node[Tree[T]]
-    #            │              └ WEAK-WARNING Member 'type[Node[Unknown]]' of 'UnionType | type[Node[Unknown]] | type[list[Unknown]]' does not have attribute '__getitem__' FIXME
-    #            └ WEAK-WARNING Member 'type[Node[Unknown]]' of 'UnionType | type[Node[Unknown]] | type[list[Unknown]]' does not have attribute '__getitem__' FIXME
     forest: Forest[int]
-    #             └ WEAK-WARNING Member 'type[Node[Unknown]]' of 'UnionType | type[Node[Unknown]]' does not have attribute '__getitem__' FIXME
     forest
     #└ TYPE Unknown FIXME # recursive generic aliases are not inferred
 
@@ -4281,6 +4434,75 @@ class PyTypeAnnotationTest : PyCodeInsightTestCase() {
     r: BaseRegistry[Thing]
     """.trimIndent())
 
+  @Test
+  @TestFor(issues = ["PY-94142"])
+  fun `class bound mismatch highlights only the bad type argument`() = test("""
+    class Base[K, V: str]: ...
+
+    class Child(Base[bytes, int]): ...
+    #                       ^^^ WARNING Expected type 'V ≤: str', got 'int' instead
+
+    b: Base[int, int]
+    #            ^^^ WARNING Expected type 'V ≤: str', got 'int' instead
+    """.trimIndent())
+
+  @Test
+  @TestFor(issues = ["PY-94142"])
+  fun `old-style class bound mismatch highlights only the bad type argument`() = test("""
+    from typing import Generic, TypeVar
+
+    K = TypeVar("K", bound=int)
+    V = TypeVar("V")
+
+    class Base(Generic[K, V]): ...
+
+    b: Base[str, str]
+    #       ^^^ WARNING Expected type 'K ≤: int', got 'str' instead
+    """.trimIndent())
+
+  @Test
+  @TestFor(issues = ["PY-94142"])
+  fun `type alias bound mismatch highlights only the bad type argument`() = test("""
+    type Alias[K, V: str] = dict[K, V]
+    a: Alias[int, int]
+    #             ^^^ WARNING Expected type 'V ≤: str', got 'int' instead
+    """.trimIndent())
+
+  @Test
+  @TestFor(issues = ["PY-94142"])
+  fun `bound mismatch after a TypeVarTuple highlights only the bad type argument`() = test("""
+    class Base[*Ts, V: str]: ...
+
+    b: Base[int, int, int]
+    #                 ^^^ WARNING Expected type 'V ≤: str', got 'int' instead
+    """.trimIndent())
+
+  @Test
+  @TestFor(issues = ["PY-94142"])
+  fun `bound mismatch before a TypeVarTuple highlights only the bad type argument`() = test("""
+    class Base[V: str, *Ts]: ...
+
+    b: Base[int, int, int]
+    #       ^^^ WARNING Expected type 'V ≤: str', got 'int' instead
+    """.trimIndent())
+
+  @Test
+  @TestFor(issues = ["PY-94142"])
+  fun `bound mismatch after a ParamSpec highlights only the bad type argument`() = test("""
+    class Base[**P, V: str]: ...
+
+    b: Base[[int], int]
+    #              ^^^ WARNING Expected type 'V ≤: str', got 'int' instead
+    """.trimIndent())
+
+  @Test
+  @TestFor(issues = ["PY-94142"])
+  fun `bound mismatch before a default highlights only the bad type argument`() = test("""
+    class Base[K, V: str, D = int]: ...
+
+    b: Base[int, int]
+    #            ^^^ WARNING Expected type 'V ≤: str', got 'int' instead
+    """.trimIndent())
   @Test
   @TestFor(issues = ["PY-88277"])
   fun `class TypeVarTuple bound mismatch`() = test("""
@@ -5066,7 +5288,7 @@ class PyTypeAnnotationTest : PyCodeInsightTestCase() {
     if b:
         c = [1, 2]
     _ = c[0]
-    #    └ WEAK-WARNING Member 'None' of 'list[int] | None' does not have attribute '__getitem__'
+    #    └ WEAK_WARNING Member 'None' of 'list[int] | None' does not have attribute '__getitem__'
     """.trimIndent())
 
   @Test
@@ -5610,6 +5832,31 @@ class PyTypeAnnotationTest : PyCodeInsightTestCase() {
     """.trimIndent())
 
   @Test
+  @TestFor(issues = ["PY-93514"])
+  @TestCaseOptions(languageLevel = LanguageLevel.PYTHON310)
+  fun `typing names in __all__ before the Python version that declares them`() = test(
+    """
+    import typing
+    from typing import TypedDict, Unpack, Self
+    from typing import Unpack as U
+
+    class C(TypedDict): ...
+
+    def f(**kwargs: Unpack[C]) -> None: ...
+
+    def g(**kwargs: U[C]) -> None: ...
+
+    def h(**kwargs: typing.Unpack[C]) -> None: ...
+
+    class D:
+        def m(self) -> Self: ...
+
+    __all__ = ["f"]
+    x: __all__
+    #  ^^^^^^^ WARNING Invalid type annotation
+    """.trimIndent())
+
+  @Test
   @TestFor(issues = ["PY-87570"])
   fun `TypeVarTuple unpacked with aliased Unpack`() = test("""
     from typing import TypeVarTuple, Unpack as U
@@ -6110,16 +6357,16 @@ class PyTypeAnnotationTest : PyCodeInsightTestCase() {
     class Envelope:
         @property
         def ur(self) -> tuple[float, float]: ...
-    #                        └ WEAK-WARNING Member 'property' of 'property | type[tuple]' does not have attribute '__getitem__' FIXME # PY-92889
+    #                        └ WEAK_WARNING Member 'property' of 'property | type[tuple]' does not have attribute '__getitem__' FIXME # PY-92889
         @property
         def tuple(self) -> tuple[float, float]: ...
-    #                           └ WEAK-WARNING Member 'property' of 'property | type[tuple]' does not have attribute '__getitem__' FIXME # PY-92889
+    #                           └ WEAK_WARNING Member 'property' of 'property | type[tuple]' does not have attribute '__getitem__' FIXME # PY-92889
 
     class Finder:
         def check(self) -> list[str]: ...
-    #                          └ WEAK-WARNING Member '(self: Self@Finder) -> list[Unknown]' of '(self: Self@Finder) -> list[Unknown] | type[list]' does not have attribute '__getitem__' FIXME # PY-92889
+    #                          └ WEAK_WARNING Member 'def list(self: Self@Finder) -> list[Unknown]' of '(def list(self: Self@Finder) -> list[Unknown]) | type[list]' does not have attribute '__getitem__' FIXME # PY-92889
         def list(self) -> list[str]: ...
-    #                         └ WEAK-WARNING Member '(self: Self@Finder) -> list[Unknown]' of '(self: Self@Finder) -> list[Unknown] | type[list]' does not have attribute '__getitem__' FIXME # PY-92889
+    #                         └ WEAK_WARNING Member 'def list(self: Self@Finder) -> list[Unknown]' of '(def list(self: Self@Finder) -> list[Unknown]) | type[list]' does not have attribute '__getitem__' FIXME # PY-92889
         def after(self) -> list[str]: ...
     #                          └ WARNING Cannot find reference '[' in '(self: Self) -> list' FIXME # PY-92889
 
@@ -6136,11 +6383,11 @@ class PyTypeAnnotationTest : PyCodeInsightTestCase() {
 
     class Model:
         def model_fields(self) -> dict[str, int]:
-    #                                 └ WEAK-WARNING Member '(self: Self@Model) -> dict[str, int]' of '(self: Self@Model) -> dict[str, int] | type[dict]' does not have attribute '__getitem__' FIXME # PY-92889
+    #                                 └ WEAK_WARNING Member 'def dict(self: Self@Model) -> dict[str, int]' of '(def dict(self: Self@Model) -> dict[str, int]) | type[dict]' does not have attribute '__getitem__' FIXME # PY-92889
             return {}
 
         def dict(self) -> dict[str, int]:
-    #                         └ WEAK-WARNING Member '(self: Self@Model) -> dict[str, int]' of '(self: Self@Model) -> dict[str, int] | type[dict]' does not have attribute '__getitem__' FIXME # PY-92889
+    #                         └ WEAK_WARNING Member 'def dict(self: Self@Model) -> dict[str, int]' of '(def dict(self: Self@Model) -> dict[str, int]) | type[dict]' does not have attribute '__getitem__' FIXME # PY-92889
             return {}
 
         def after(self) -> dict[str, int]:

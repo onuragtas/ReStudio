@@ -1,13 +1,13 @@
 // Copyright 2000-2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package com.jetbrains.python.types
 
+import com.intellij.idea.TestFor
 import com.intellij.openapi.application.runReadActionBlocking
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.runInEdtAndWait
-import com.jetbrains.python.allure.Subsystems
-import com.jetbrains.python.allure.Layers
 import com.jetbrains.python.allure.Components
-import com.intellij.idea.TestFor
+import com.jetbrains.python.allure.Layers
+import com.jetbrains.python.allure.Subsystems
 import com.jetbrains.python.codeInsight.stdlib.PyStdlibTypeProvider
 import com.jetbrains.python.extensions.isExhaustive
 import com.jetbrains.python.fixtures.PyCodeInsightTestCase
@@ -167,15 +167,15 @@ class PyEnumTypeTest : PyCodeInsightTestCase() {
       """.trimIndent())
 
     @Test
-    @TestFor(issues = ["PY-91925"])
+    @TestFor(issues = ["PY-91925", "PY-92217"])
     fun `custom new receives the member value`() = test("""
       from enum import StrEnum
 
       class Greeting(StrEnum):
           def __new__(cls, value: str, is_fancy: bool = False):
               obj = str.__new__(cls, value)
+      #       └ TYPE Self@Greeting
               obj._value_ = value
-      #           ^^^^^^^ WARNING Unresolved attribute reference '_value_' for class 'str' FIXME # `str.__new__(cls)` must be `Self`
               return obj
 
           ONE = "Hello", True
@@ -695,7 +695,7 @@ class PyEnumTypeTest : PyCodeInsightTestCase() {
       """.trimIndent())
 
     @Test
-    @TestFor(classes = [PyStdlibTypeProvider::class])
+    @TestFor(classes = [PyStdlibTypeProvider::class], issues = ["PY-92660"])
     fun `Flag name is an optional str`() = test("""
       from enum import Flag
 
@@ -705,7 +705,58 @@ class PyEnumTypeTest : PyCodeInsightTestCase() {
 
       def func(perm: Perm) -> None:
           res = perm.name
-      #    └ TYPE str FIXME str | None
+      #    └ TYPE str | None
+      """.trimIndent())
+
+    @Test
+    @TestFor(classes = [PyStdlibTypeProvider::class], issues = ["PY-92660"])
+    fun `IntFlag name is an optional str`() = test("""
+      from enum import IntFlag
+
+      def func(perm: IntFlag) -> None:
+          res = perm.name
+      #    └ TYPE str | None
+      """.trimIndent())
+
+    @Test
+    @TestFor(classes = [PyStdlibTypeProvider::class], issues = ["PY-92660"])
+    fun `name of a combination of Flag members is an optional str`() = test("""
+      from enum import Flag
+
+      class Perm(Flag):
+          R = 1
+          W = 2
+
+      res = (Perm.R | Perm.W).name
+      # └ TYPE str | None
+      """.trimIndent())
+
+    @Test
+    @TestFor(classes = [PyStdlibTypeProvider::class], issues = ["PY-92660"])
+    fun `name of a Flag member is its literal name`() = test("""
+      from enum import Flag
+
+      class Perm(Flag):
+          R = 1
+          W = 2
+
+      res = Perm.R.name
+      # └ TYPE Literal["R"]
+      """.trimIndent())
+
+    @Test
+    @TestFor(classes = [PyStdlibTypeProvider::class], issues = ["PY-92660"])
+    fun `name of a union of Flag members is the union of their literal names`() = test("""
+      from enum import Flag
+      from typing import Literal
+
+      class Perm(Flag):
+          R = 1
+          W = 2
+
+      def func(perm: Literal[Perm.R, Perm.W]) -> None:
+          res = perm.name
+      #    └ TYPE Literal["R", "W"]
       """.trimIndent())
 
     @Test
@@ -720,6 +771,143 @@ class PyEnumTypeTest : PyCodeInsightTestCase() {
       def take(members: Mapping[str, Color]) -> None: ...
 
       take(Color.__members__)
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93792"])
+    fun `value override in a stub gives the member value type when it matches the declared type`() = test("""
+      from stubpkg import AnyBase, DynamicBase, IntBase, NarrowBase, PlainPropertyBase
+
+      class A(AnyBase):
+          X = "x"
+          Y = 1
+          T = 2, "two"
+
+      class D(DynamicBase):
+          X = "x"
+
+      class I(IntBase):
+          ONE = 1
+          TWO = 2
+
+      class N(NarrowBase):
+          S = "s"
+
+      class P(PlainPropertyBase):
+          X = "x"
+
+      class U(IntBase):
+          ONE = 1
+          TWO = undefined
+      #         ^^^^^^^^^ ERROR Unresolved reference 'undefined'
+
+      expr = A.X.value
+      # └ TYPE Literal["x"]
+      expr = A.T.value
+      # └ TYPE tuple[Literal[2], Literal["two"]]
+      expr = D.X.value
+      # └ TYPE Literal["x"]
+      expr = I.ONE.value
+      # └ TYPE Literal[1]
+      expr = N.S.value
+      # └ TYPE int
+      expr = P.X.value
+      # └ TYPE Any
+      expr = A.value
+      # └ TYPE property
+
+      def f(a: A, i: I, n: N, u: U):
+          expr = a.value
+      #   └ TYPE Literal["x", 1] | tuple[Literal[2], Literal["two"]]
+          expr = i.value
+      #   └ TYPE Literal[1, 2]
+          expr = n.value
+      #   └ TYPE int
+          expr = u.value
+      #   └ TYPE int
+      """.trimIndent(),
+      "stubpkg/__init__.pyi" to """
+        import enum
+        import types
+        from enum import property as enum_property
+        from typing import Any, override
+
+
+        class AnyBase(enum.Enum):
+            @enum.property
+            def value(self) -> Any: ...
+
+
+        class DynamicBase(enum.Enum):
+            @types.DynamicClassAttribute
+            def value(self) -> Any: ...
+
+
+        class IntBase(enum.IntEnum):
+            @enum_property
+            @override
+            def value(self) -> int: ...
+
+
+        class NarrowBase(enum.Enum):
+            @enum.property
+            def value(self) -> int: ...
+
+
+        class PlainPropertyBase(enum.Enum):
+            @property
+            def value(self) -> Any: ...
+        """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93792"])
+    @TestCaseOptions(languageLevel = LanguageLevel.PYTHON310)
+    // typeshed defines enum.property only from Python 3.11, so the stub import does not resolve here
+    fun `value override in a stub gives the member value type in Python 3_10`() = test("""
+      from stubpkg import AliasBase, AnyBase
+
+      class A(AnyBase):
+          X = "x"
+
+      class L(AliasBase):
+          ONE = 1
+
+      expr = A.X.value
+      # └ TYPE Literal["x"]
+      expr = L.ONE.value
+      # └ TYPE Literal[1]
+      """.trimIndent(),
+      "stubpkg/__init__.pyi" to """
+        import enum
+        from enum import property as enum_property
+        from typing import Any
+
+
+        class AnyBase(enum.Enum):
+            @enum.property
+            def value(self) -> Any: ...
+
+
+        class AliasBase(enum.IntEnum):
+            @enum_property
+            def value(self) -> int: ...
+        """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93792", "PY-92631", "PY-94384"])
+    fun `value override in source code keeps the declared type`() = test("""
+      import enum
+
+      class IntBase(enum.IntEnum):
+          @enum.property
+          def value(self) -> int:
+              return 0
+
+      class I(IntBase):
+          ONE = 1
+
+      expr = I.ONE.value
+      # └ TYPE int
       """.trimIndent())
   }
 
@@ -1149,6 +1337,27 @@ class PyEnumTypeTest : PyCodeInsightTestCase() {
         class SimpleEnum(enum.Enum):
             FOO = "FOO"
         """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94473"])
+    fun `enum is assignable to the union of its member literals`() = test("""
+      from enum import Enum, Flag
+      from typing import Literal
+
+      class Color(Enum):
+          RED = 1
+          GREEN = 2
+
+      class Permission(Flag):
+          READ = 1
+          WRITE = 2
+
+      def f(c: Color, p: Permission) -> None:
+          a: Literal[Color.RED, Color.GREEN] = c
+          b: Literal[Color.RED, Color.GREEN] | None = c
+          d: Literal[Color.RED] | str = c # WARNING Expected type 'Literal[Color.RED] | str', got 'Color' instead
+          e: Literal[Permission.READ, Permission.WRITE] = p # WARNING Expected type 'Literal[Permission.READ, Permission.WRITE]', got 'Permission' instead
+      """.trimIndent())
   }
 
   @Nested
@@ -1223,7 +1432,7 @@ class PyEnumTypeTest : PyCodeInsightTestCase() {
       
           def foo(self):
               # __iter__ is defined in EnumMeta, thus, for definitions only
-              return set(self) # WARNING Expected type 'Iterable[_T]', got 'Self@Color' instead
+              return set(self) # WARNING No overload of 'set' matches the arguments. Argument types: (Self@Color). Expected one of: (), (iterable: Iterable[_T])
       """.trimIndent())
 
     @Test
@@ -1266,6 +1475,44 @@ class PyEnumTypeTest : PyCodeInsightTestCase() {
       # The enum machinery accepts this order. The class still fails at run time, but for its MRO, not for this rule.
       class C(int, Mixin, IntEnum):
           c = 1
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94107"])
+    @TestCaseOptions(testFileName = "test.pyi")
+    fun `enum definition errors are checked in a stub`() = test("""
+      from enum import Enum, EnumType, unique
+
+      class Mixin: ...
+
+      class Meta(EnumType): ...
+
+      class Base(Enum): ...
+
+      class Custom(metaclass=Meta): ...
+      
+      class A(Base, Mixin):
+      #       ^^^^ ERROR Enum class 'Base' must be the last base class
+          a = 1
+
+      class B(Custom, Mixin):
+      #       ^^^^^^ ERROR Enum class 'Custom' must be the last base class
+          b = 1
+
+      @unique
+      class C(Enum):
+          _foo_ = 1
+      #   ^^^^^ ERROR The name '_foo_' is reserved for future Enum use
+          c = 1
+          d = 1
+      #       └ ERROR Unique enum member 'd' has the same value as 'c'
+
+      @unique
+      class D(Enum):
+          e = ...
+          f = ...
+          g: int
+          h: int
       """.trimIndent())
 
     @Test
@@ -1362,7 +1609,7 @@ class PyEnumTypeTest : PyCodeInsightTestCase() {
 
       @unique
       class ByTuple(Enum):
-          _ignore_ = ("tmp", "other")
+          _ignore_ = ["tmp", "other"]
           tmp = 1
           other = 2
           RED = 1

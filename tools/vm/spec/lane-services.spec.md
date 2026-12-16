@@ -121,12 +121,12 @@ The registry serves these paths to the IDE:
 
 | path | answer |
 | --- | --- |
-| `/registry.json` | the agents of the lane, with one archive for each platform |
-| `/packages/acp-scenario-agent-<platform>.zip` | the archive of the platform |
+| `/registry.json` | the agents of the lane, with the archive of the platform of the guest |
+| `/packages/acp-fake-agent-<platform>.zip` | the archive of the platform of the guest |
 | any other path | 404 with an empty body |
 
-The platforms are `darwin-aarch64`, `darwin-x86_64`, `linux-aarch64`, `linux-x86_64`, `windows-aarch64` and
-`windows-x86_64`.
+The platform of the guest is `darwin-aarch64`, `linux-aarch64` or `linux-x86_64`. The registry lists no other platform,
+so an IDE of another platform finds no package, and its install fails.
 
 - The registry document of the fixture inputs is the golden `testdata/lane-services/registry.json`.
   [@test] ../crates/avl-guest/src/lane/services/registry/tests.rs
@@ -134,20 +134,14 @@ The platforms are `darwin-aarch64`, `darwin-x86_64`, `linux-aarch64`, `linux-x86
 - The `sha256` of an archive in the document is the lowercase hex SHA-256 of the archive bytes.
   [@test] ../crates/avl-guest/src/lane/services/registry/tests.rs
 
-- An archive holds the agent jar as `lib/acp-scenario-agent.jar`. A POSIX archive also holds `bin/acp-scenario-agent`.
+- The archive holds the fake agent of the guest as `bin/acp-fake-agent`. The manifest runs `./bin/acp-fake-agent` with
+  no argument, and the installer of the IDE makes it executable.
   [@test] ../crates/avl-guest/src/lane/package/tests.rs
+  [@test] ../crates/avl-guest/src/lane/services/registry/tests.rs
 
-- The POSIX launcher starts the `java` of the distribution's JBR by its absolute path with `exec`.
+- Every entry is stored without compression at the time 0, with no file attributes, so the same binary gives the same
+  bytes.
   [@test] ../crates/avl-guest/src/lane/package/tests.rs
-
-- A Windows manifest runs `java.exe` beside that `java`, with the arguments `-jar ./lib/acp-scenario-agent.jar`.
-  [@test] ../crates/avl-guest/src/lane/package/tests.rs
-
-- Every entry is stored without compression at the time 0, with no file attributes.
-  [@test] ../crates/avl-guest/src/lane/package/tests.rs
-
-- The archive bytes are the bytes that `AcpFakeAgentPackage` writes for the same jar and the same `java`.
-  [@test] ../crates/avl-guest/src/lane/package/tests.rs (`the_archives_are_the_bytes_of_the_java_packer`)
 
 - A relative `java` path or an unreadable jar is refused with the code `lane_package_input`.
   [@test] ../crates/avl-guest/src/lane/package/tests.rs
@@ -228,10 +222,11 @@ The emulator serves one account user with the id `air-lane-user`. A path with a 
 | `/jcp/ai-management/api/provisioning/v1/tools` | Air allowed with cloud runs |
 | `/jcp/ai-management/api/provisioning/v1/gateways` | no gateway |
 | `/jcp/ai-management/api/provisioning/v1/agents` | no agent |
-| `/jcp/ai-management/api/provisioning/v1/acp` | 404 |
+| `/jcp/ai-management/api/provisioning/v1/acp` | the built-in registry, and custom ACP agents allowed |
 | `/jcp/ai-management/api/provisioning/v1/mcp` | 404 |
 | `/jcp/repo-connections/tokens/state/meta` | the JetBrains VCS App can read and write every repository |
-| `/jcp/agent-spawner/hosts/v0/remote-control/availability` | `{"available":false}`: no mobile control grant |
+| `/lservice/rpc/obtainAgreement.action` | 404: the account has no agreement document |
+| `/lservice/rpc/fetchData.action` | 404: the account has no revocation list and no block list |
 
 - The configuration names the emulator for every account URL and as the JCP URL.
   [@test] ../crates/avl-guest/src/lane/services/cloud/tests.rs
@@ -254,11 +249,15 @@ The emulator serves one account user with the id `air-lane-user`. A path with a 
 - The AI access discovery answers one cloud workspace or no option, as the lane states the organization.
   [@test] ../crates/avl-guest/src/lane/services/cloud/tests.rs
 
-- The ACP and the MCP provisioning answer 404 with an empty body. The record lists them as served requests.
+- The ACP provisioning answers a blank registry and `allowAcpAgentManagement` true. A lane agent is a custom ACP
+  agent, so its session keeps running after the sign-in to the workspace.
   [@test] ../crates/avl-guest/src/lane/services/cloud/tests.rs
 
-- The mobile control grant answers no grant, so a lane IDE keeps mobile control off. The record lists the
-  request as served.
+- The MCP provisioning answers 404 with an empty body. The record lists it as a served request.
+  [@test] ../crates/avl-guest/src/lane/services/cloud/tests.rs
+
+- The agreement routes answer 404 with an empty body. The IDE reads the AI terms there. Five minutes after its
+  start, the IDE also updates its privacy policy there. The record lists each of these requests as served.
   [@test] ../crates/avl-guest/src/lane/services/cloud/tests.rs
 
 - Any other path gets 501 with the text `the Air lane emulates no <target>`.
@@ -278,7 +277,7 @@ The record is `{"discoveries": n, "served": [request], "unexpected": [request]}`
 The spawner record is `{"agentKey", "dials": [dial], "deleted": [id], "failNext": [status]}`. A dial is
 `{"index", "authorization", "outcome"}`.
 
-- The record counts each AI access discovery and lists each JCP request in arrival order.
+- The record counts each AI access discovery and lists each JCP request and each agreement request in arrival order.
   [@test] ../crates/avl-guest/src/lane/services/cloud/tests.rs
 
 - The record lists each request that got 501 in arrival order.
@@ -300,12 +299,11 @@ suite attaches the spawner to the Cloud agent of the suite, see [The UI-lane Con
 | the WebSocket upgrade of `/jcp/agent-spawner/acp` with a bearer token | `101`, then the bridge to the control server |
 | the same upgrade without a bearer token | 401 with an empty body |
 | `DELETE /jcp/agent-spawner/sessions/<id>` | 204, and the spawner records the decoded id |
-| `/jcp/agent-spawner/hosts/v0/remote-control/availability` | no grant, see the JetBrains Cloud emulator |
 | any other request below `/jcp/agent-spawner/` | 501, as an unexpected request |
 
 - The `101` answer has the accept key of RFC 6455. No extension or subprotocol is accepted.
   [@test] ../crates/avl-guest/src/lane/services/cloud/spawner/tests.rs
-  [@test] ../crates/avl-guest/src/lane/services/websocket/tests.rs
+  [@test] ../crates/avl-control/src/websocket/tests.rs
 
 - The spawner checks only that a bearer token is present. It does not check the value.
   [@test] ../crates/avl-guest/src/lane/services/cloud/spawner/tests.rs
@@ -349,11 +347,11 @@ A command of the control server acts on the dial in this way:
 
 - A ping of the dial gets a pong with the same payload. A message is at most 16 MiB.
   [@test] ../crates/avl-guest/src/lane/services/cloud/spawner/tests.rs
-  [@test] ../crates/avl-guest/src/lane/services/websocket/tests.rs
+  [@test] ../crates/avl-control/src/websocket/tests.rs
 
 - A frame that breaks the protocol closes the dial with 1002.
   [@test] ../crates/avl-guest/src/lane/services/cloud/spawner/tests.rs
-  [@test] ../crates/avl-guest/src/lane/services/websocket/tests.rs
+  [@test] ../crates/avl-control/src/websocket/tests.rs
 
 - A stopped emulator ends every open dial and its control connection.
   [@test] ../crates/avl-guest/src/lane/services/cloud/spawner/tests.rs

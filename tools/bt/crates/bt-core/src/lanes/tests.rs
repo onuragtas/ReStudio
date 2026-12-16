@@ -99,6 +99,14 @@ fn a_lane_without_its_own_count_forces_the_planned_count() {
 }
 
 #[test]
+fn the_fast_lane_has_a_class_time_budget() {
+    let budget = lane("fast").class_time_budget.as_ref().expect("fast has a class-time budget");
+
+    assert_eq!(budget.seconds, 30);
+    assert_eq!(budget.baseline, "plugins/air/tests/integration/class-time-budget.tsv");
+}
+
+#[test]
 fn a_planned_run_names_the_plan_file_and_the_profile() {
     let planned = build_bazel_args(&RunPlan {
         shard_plan: Some("out/bt/shard-plan.tsv".to_owned()),
@@ -167,6 +175,32 @@ fn the_target_precedes_caller_passthrough() {
     };
     let args = build_bazel_args(&plan);
     assert_eq!(args[args.len() - 2..], ["//p:t", "--test_arg=--jvm_flag=-Dfoo=bar"]);
+}
+
+/// Bazel reads a word that starts with `-` as an option before `--`, so the negative patterns come after one `--`.
+#[test]
+fn the_excluded_targets_are_negative_patterns_after_the_caller_args() {
+    let plan = RunPlan {
+        passthrough: vec!["--test_output=all".to_owned()],
+        excluded: vec!["//p/a:heavy_test".to_owned(), "//p/b:heavy_test".to_owned()],
+        ..base_plan(labelled("//p/..."))
+    };
+    let args = build_bazel_args(&plan);
+    assert_eq!(
+        args[args.len() - 5..],
+        ["//p/...", "--test_output=all", "--", "-//p/a:heavy_test", "-//p/b:heavy_test"]
+    );
+
+    let separated = RunPlan {
+        passthrough: vec!["--".to_owned(), "//q:t".to_owned()],
+        ..plan
+    };
+    let args = build_bazel_args(&separated);
+    assert_eq!(args.iter().filter(|argument| *argument == "--").count(), 1, "{args:?}");
+    assert_eq!(args[args.len() - 4..], ["--", "//q:t", "-//p/a:heavy_test", "-//p/b:heavy_test"]);
+
+    let plain = build_bazel_args(&base_plan(labelled("//p/...")));
+    assert!(!has(&plain, "--"), "{plain:?}");
 }
 
 /// About forwarding, not about the flags themselves: the lane's own extras are the expectation, so the exclusion
@@ -531,7 +565,7 @@ fn lane_names_cover_every_lane_exactly_once() {
         names,
         [
             "fast", "property", "ui", "ui-real", "ui-live", "ui-perf", "jcp", "gui-chat", "headless", "all", "claude", "codex", "pi",
-            "opencode", "junie", "acp"
+            "opencode", "junie", "acp", "acp-perf"
         ]
     );
 }

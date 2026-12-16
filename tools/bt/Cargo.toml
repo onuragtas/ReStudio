@@ -124,15 +124,12 @@ verbose_file_reads = "warn"
 # named here. A crate lists a dependency with `.workspace = true`, with one exception. The Air UI-lane workspace,
 # `community/tools/vm`, links `bt-junit` and `bt-core` through path dependencies, and rules_rs reads
 # their `[dependencies]` without this workspace. Those two crates spell each normal dependency inline, with the version
-# and the features of this table.
+# and the features of this table. `bt-core` links `checkout-files` and `distpath` of the dev-dist tools through path
+# dependencies, and `defs.bzl` maps them to their community targets.
 [workspace.dependencies]
 # Workspace crates.
 bt-core = { path = "crates/bt-core" }
 bt-junit = { path = "crates/bt-junit" }
-# The client of yonder, for `--host`, and its link. rules_rs finds the path of a crate of the lock only in a
-# dependency of a member, so `bt` names both. `defs.bzl` maps both to their targets in this module.
-yonder-client = { path = "../yonder/crates/yonder-client" }
-yonder-link = { path = "../yonder/crates/yonder-link" }
 
 # Documents and text.
 jiff = "0.2.37"
@@ -146,7 +143,8 @@ strsim = "0.11.1"
 # Command line.
 clap = { version = "4.6.7", features = ["derive", "env", "wrap_help"] }
 
-# System.
+# System. `bt --host` keeps a handler of Ctrl+C while `brd-host` runs, so bt waits for its end.
+ctrlc = "3.5.2"
 tempfile = "3.27.0"
 
 # Tests.

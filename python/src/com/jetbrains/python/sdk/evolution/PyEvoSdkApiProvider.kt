@@ -58,6 +58,7 @@ import com.intellij.python.sdk.backend.evolution.EvoRecreateSpec
 import com.intellij.python.sdk.backend.evolution.EvoToolContext
 import com.intellij.python.sdk.backend.evolution.EvoWorkspace
 import com.intellij.python.sdk.backend.evolution.PyEvoEnvironmentProvider
+import com.intellij.python.sdk.backend.evolution.areToolsEnabledFor
 import com.intellij.python.sdk.backend.evolution.discoverVenvs
 import com.intellij.python.sdk.backend.evolution.evoEnvLeaf
 import com.intellij.python.sdk.backend.evolution.nodeIdFor
@@ -308,13 +309,16 @@ private suspend fun uvPythonOptions(
 ): List<EvoAddNewOptionDto> {
   val accepts = versionFilter(baseDir, envSpecifiers)
   val uvPythonDir = UvSystemPythonService.uvPythonDir(fileSystem, baseDir)
-  val entries = UvSystemPythonService.listEntries(fileSystem, baseDir)
+  return UvSystemPythonService.listEntries(fileSystem, baseDir)
     // CPython only. uv also offers PyPy and GraalPy, which are a different interpreter rather than another build of
     // this one, and nothing downstream is prepared to have an environment built on one.
     .filter { it.implementation == CPYTHON_IMPLEMENTATION }
-    .filter { level -> LanguageLevel.fromPythonVersion(level.versionParts.languageLevel)?.let(accepts) == true }
-  return entries.groupBy { it.versionParts.languageLevel }.entries.sortedByDescending { LanguageLevel.fromPythonVersion(it.key) }
-    .map { (level, group) -> group.toOption(level, uvPythonDir) }
+    // A version that this IDE has no level for, such as `3.16`, is not offered.
+    .mapNotNull { entry -> entry.languageLevelOrNull?.takeIf(accepts)?.let { it to entry } }
+    .groupBy({ it.first }, { it.second })
+    .entries
+    .sortedByDescending { it.key }
+    .map { (level, group) -> group.toOption(level.toPythonVersion(), uvPythonDir) }
 }
 
 /** uv's name for the interpreter this widget can build environments on. */
@@ -345,6 +349,7 @@ private fun List<UvPythonEntry>.toOption(level: @NlsSafe String, uvPythonDir: Pa
     token = default?.let { it.path ?: it.key } ?: level,
     bases = newestFirst.map { it.toBaseDto(uvPythonDir) },
     installable = default?.path == null,
+    preRelease = all { it.isPreRelease },
   )
 }
 
@@ -511,6 +516,9 @@ private object PyEvoSdkApiImpl : PyEvoSdkApi {
         workspaceRootKey = workspace.rootKey,
         // A ref is the name of the SDK, so building one reads nothing.
         interpreterRef = member.interpreter?.asInterpreterRef(),
+        // Stated here because only this side knows the project's eel: a client's own machine is the user's laptop
+        // even when the project lives on an SSH host (PY-94224).
+        toolsEnabled = areToolsEnabledFor(member.pyProject.eelDescriptor),
       )
     }
   }
@@ -1363,9 +1371,9 @@ private object PyEvoSdkApiImpl : PyEvoSdkApi {
  */
 private data class EvoTarget(val workspace: EvoWorkspace, val pyProject: EvoPyProject)
 
-/** Whether the widget offers the tools and their actions for this target — see [PyEvoRegistry.areToolsEnabledFor]. */
+/** Whether the widget offers the tools and their actions for this target — see [areToolsEnabledFor]. */
 private val EvoTarget.toolsEnabled: Boolean
-  get() = PyEvoRegistry.areToolsEnabledFor(pyProject.pyProject.eelDescriptor)
+  get() = areToolsEnabledFor(pyProject.pyProject.eelDescriptor)
 
 /** Owns the project-level parent scope for the widget's per-tree root coroutines, so they are never unparented. */
 @Service(Service.Level.PROJECT)

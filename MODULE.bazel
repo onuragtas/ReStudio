@@ -201,7 +201,7 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
 http_archive(
     name = "remote_java_tools_windows_with_vc_redist",
     sha256 = "a9df22ddf20fcd0407ae0782845b58787e4a126eb81aa8d16dfa5be542c443d0",
-    url = "https://packages.jetbrains.team/files/p/ij/intellij-build-dependencies/rules-java/java_tools_windows-v19.0-with-vc_redist-v2.zip",
+    url = "https://cache-redirector.jetbrains.com/files/p/ij/intellij-build-dependencies/rules-java/java_tools_windows-v19.0-with-vc_redist-v2.zip",
 )
 
 override_repo(
@@ -274,6 +274,10 @@ rules_rust.patch(
         "//:build/rules_rust-process-wrapper-skip-static-lib-symlinks.patch",  # TODO: remove that once merged to upstream
         "//:build/rules_rust-cdylib-def-file.patch",  # TODO: remove that once merged to upstream
         "//:build/rules_rust-cc-common-link-native-libs.patch",  # TODO: remove that once merged to upstream
+        # we do not see a reality where one would want a transitive dependency to revert
+        # their asked statically linked MSVC runtime, implemented as a patch to avoid setting
+        # transitions manually everywhere or with a wrapper or child rule
+        "//:build/rules_rust-msvc-crt-transition.patch",
     ],
     strip = 1,
 )
@@ -287,6 +291,18 @@ rust_toolchains.toolchain(
     version = "1.93.1",
 )
 use_repo(rust_toolchains, "default_rust_toolchains")
+
+# The test toolchains of the rules_rs Linux triples and of the gnu and gnullvm Windows triples. Not a dev dependency: the
+# tests of the ultimate root need them too.
+register_toolchains(
+    "//build/native/platforms:linux_aarch64_glibc_test_toolchain",
+    "//build/native/platforms:linux_aarch64_musl_test_toolchain",
+    "//build/native/platforms:linux_x86_64_glibc_test_toolchain",
+    "//build/native/platforms:linux_x86_64_musl_test_toolchain",
+    "//build/native/platforms:windows_aarch64_gnullvm_test_toolchain",
+    "//build/native/platforms:windows_x86_64_gnu_test_toolchain",
+    "//build/native/platforms:windows_x86_64_gnullvm_test_toolchain",
+)
 
 # `dev_dependency = True`: register the toolchains only when this module is the root. The ultimate root registers the
 # same toolchains itself.
@@ -349,53 +365,6 @@ crate.from_cargo(
     ],
 )
 use_repo(crate, "bt")
-
-# The crates of //tools/yonder, resolved from its `Cargo.lock`. The client runs on every host that runs BT, because
-# `bt --host` links it. The agent runs on macOS and Linux.
-crate.from_cargo(
-    name = "yonder",
-    cargo_config = "//tools/yonder:.cargo/config.toml",
-    cargo_lock = "//tools/yonder:Cargo.lock",
-    cargo_toml = "//tools/yonder:Cargo.toml",
-    # Renders `[workspace.lints]` as `@yonder//:workspace_cargo_lints`, the lint policy of every crate.
-    generate_lint_config = True,
-    platform_triples = [
-        "aarch64-apple-darwin",
-        "x86_64-apple-darwin",
-        "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc",
-        "aarch64-unknown-linux-gnu",
-        "x86_64-unknown-linux-gnu",
-    ],
-)
-use_repo(crate, "yonder")
-
-# ring on the Windows triples, where the C toolchain is clang-cl with -Werror. ring adds /Wall, and its own C does not
-# pass -Werror there, so the build script of ring gets -Wno-error for these two triples only.
-crate.annotation_select(
-    build_script_env = {
-        "CFLAGS_aarch64_pc_windows_msvc": "-Wno-error",
-        "CFLAGS_x86_64_pc_windows_msvc": "-Wno-error",
-    },
-    crate = "ring",
-    repositories = ["yonder"],
-    triples = [
-        "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc",
-    ],
-    version = "0.17.14",
-)
-
-# On Windows AArch64, ring calls `clang` in place of every compiler that is not clang, and clang-cl is not "clang" for
-# cc-rs. clang then gets the clang-cl flags of the toolchain. The patch keeps clang-cl.
-crate.annotation(
-    crate = "ring",
-    patch_args = ["-p1"],
-    patches = ["//tools/yonder:ring-windows-clang-cl.patch"],
-    repositories = ["yonder"],
-    # The patch is for this version only: a new ring needs a new look at its build script.
-    version = "0.17.14",
-)
 
 # The Air UI-lane controller, `tools/vm`: the pinned Apple container, Docker CLI and Tart, and the crate hub `@avl`.
 include("//tools/vm:container.MODULE.bazel")

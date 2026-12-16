@@ -9,13 +9,12 @@ load("//build/rust-tools:defs.bzl", "rust_tool_crate", "rust_tool_hub")
 # loads this file.
 _LINTS = Label("//tools/bt:lints")
 
-# The crates of another workspace that a crate here links through a path dependency, by Cargo package name: `distpath`
-# of the dev-dist tools, and the client of yonder with its link. `@bt` would build such a crate a second time, without
-# its lint policy, so the crate links the target of this module instead.
+# The crates of another workspace that a crate here links through a path dependency, by Cargo package name:
+# `checkout-files` and `distpath` of the dev-dist tools. `@bt` would build such a crate a second time, without its lint policy, so the crate links the
+# target of this module instead.
 _CROSS_MODULE_CRATES = {
+    "checkout-files": "//build/dev-dist-tools/crates/checkout-files",
     "distpath": "//build/dev-dist-tools/crates/distpath",
-    "yonder-client": "//tools/yonder/crates/yonder-client",
-    "yonder-link": "//tools/yonder/crates/yonder-link",
 }
 
 _HUB = rust_tool_hub(

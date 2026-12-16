@@ -736,7 +736,7 @@ class PyTypeHintsInspection : PyInspection() {
         }
       }
 
-      constraints.asSequence().plus(bound).forEach {
+      constraints.forEach {
         if (it != null) {
           val type = PyTypingTypeProvider.getType(it, myTypeEvalContext)?.get()
 
@@ -748,6 +748,10 @@ class PyTypeHintsInspection : PyInspection() {
       }
 
       val boundType = bound?.let { PyTypingTypeProvider.getType(it, myTypeEvalContext)?.get() }
+      if (bound != null && boundType.hasGenerics(myTypeEvalContext)) {
+        registerProblem(bound, PyPsiBundle.message("INSP.type.hints.typevar.bound.cannot.be.parametrized.by.type.variables"),
+                        ProblemHighlightType.GENERIC_ERROR_OR_WARNING)
+      }
       if (boundType is PyClassLikeType && boundType.classQName == PyTypingTypeProvider.TYPED_DICT) {
         registerProblem(bound, PyPsiBundle.message("INSP.type.hints.typed.dict.is.not.allowed.as.a.bound.for.a.type.var"),
                         ProblemHighlightType.GENERIC_ERROR_OR_WARNING)
@@ -992,7 +996,7 @@ class PyTypeHintsInspection : PyInspection() {
                     registerParametrizedGenericsProblem(qName, base)
                   }
                   else if (base is PySubscriptionExpression) {
-                    base.arguments?.forEach {
+                    getArguments(base)?.forEach {
                       argument -> checkInstanceAndClassChecksOn(argument)
                     }
                   }
@@ -1164,7 +1168,7 @@ class PyTypeHintsInspection : PyInspection() {
               it in listOf(genericQName, protocolQName, protocolExtQName)
             }
 
-          val arguments = superSubscription.arguments ?: emptyArray()
+          val arguments = getArguments(superSubscription) ?: emptyArray()
           val superClassTypeVars = arguments
             .asSequence()
             .filterIsInstance<PyReferenceExpression>()
@@ -1634,7 +1638,7 @@ class PyTypeHintsInspection : PyInspection() {
     }
 
     private fun checkGenericTypeArguments(node: PySubscriptionExpression, isCallable: Boolean = false): List<PyType?>? {
-      val arguments = node.arguments ?: return null
+      val arguments = getArguments(node) ?: return null
       val argumentTypes = mutableListOf<PyType?>()
 
       for ((index, argument) in arguments.withIndex()) {
@@ -1700,7 +1704,7 @@ class PyTypeHintsInspection : PyInspection() {
 
     private fun checkTupleTypeForm(node: PySubscriptionExpression) {
       if (!node.isBuiltinTupleTypeForm(myTypeEvalContext)) return
-      val arguments = node.arguments ?: return
+      val arguments = getArguments(node) ?: return
 
       for ((index, argument) in arguments.withIndex()) {
         when (val flatArgument = PyPsiUtils.flattenParens(argument)) {
@@ -1749,7 +1753,7 @@ class PyTypeHintsInspection : PyInspection() {
     }
 
     private fun checkTypingGenericParameters(node: PySubscriptionExpression, isProtocol: Boolean) {
-      val typeExpressions = node.arguments ?: return
+      val typeExpressions = getArguments(node) ?: return
       val typeParams = mutableSetOf<PyTypeParameterType>()
       val typeParamDeclarations = mutableSetOf<PyQualifiedNameOwner>()
       var lastIsDefault = false
@@ -2202,20 +2206,47 @@ class PyTypeHintsInspection : PyInspection() {
         registerProblem(flatIndexExpr, message)
       }
       else {
-        for (pair in mapping.mappedTypes) {
+        for ((index, pair) in mapping.mappedTypes.withIndex()) {
           val matched =
             PyTypeChecker.match(pair.getFirst(), pair.getSecond(), myTypeEvalContext)
           if (!matched) {
             val expectedName = PythonDocumentationProvider.getVerboseTypeName(pair.getFirst(), myTypeEvalContext)
             val actualName = PythonDocumentationProvider.getTypeName(pair.getSecond(), myTypeEvalContext)
             registerProblem(
-              flatIndexExpr,
+              findMappedTypeArgument(node, mapping, typeArguments, index) ?: flatIndexExpr,
               PyPsiBundle.problemMessage("INSP.type.checker.expected.type.got.type.instead", expectedName, actualName),
             )
             return
           }
         }
       }
+    }
+
+    /**
+     * Returns the type argument expression of [node] that gives the type of the mapped pair at [mappedIndex].
+     *
+     * The mapped pairs align with the type arguments from the start up to a pair that takes several type arguments or a default,
+     * for example a `TypeVarTuple`. After such a pair, they align from the end.
+     * Returns `null` when the mapped pair aligns with no type argument from either end.
+     */
+    private fun findMappedTypeArgument(
+      node: PySubscriptionExpression,
+      mapping: PyTypeParameterMapping,
+      typeArguments: List<PyType?>,
+      mappedIndex: Int,
+    ): PyExpression? {
+      val mappedTypes = mapping.mappedTypes
+      val flatIndexExpr = PyPsiUtils.flattenParens(node.indexExpression) ?: return null
+      val arguments = (flatIndexExpr as? PyTupleExpression)?.elements ?: arrayOf(flatIndexExpr)
+      if (mappedIndex < typeArguments.size && (0..mappedIndex).all { mappedTypes[it].getSecond() === typeArguments[it] }) {
+        return arguments.getOrNull(mappedIndex)
+      }
+      val offset = typeArguments.size - mappedTypes.size
+      if (mappedIndex + offset in typeArguments.indices &&
+          (mappedIndex..<mappedTypes.size).all { mappedTypes[it].getSecond() === typeArguments[it + offset] }) {
+        return arguments.getOrNull(mappedIndex + offset)
+      }
+      return null
     }
 
     private fun checkAnnotatedNonSelfAttribute(node: PyTargetExpression) {
@@ -2350,11 +2381,10 @@ private val SPECIAL_FORMS_WITHOUT_PARAM_SPEC_ARGUMENTS: Set<String> = setOf(
   PyTypingTypeProvider.TYPE, PyNames.FQN.TYPE,
 )
 
-private val PySubscriptionExpression.arguments: Array<PyExpression>?
-  get() {
-    val flatIndexExpr = PyPsiUtils.flattenParens(this.indexExpression) ?: return null
-    return (flatIndexExpr as? PyTupleExpression)?.elements ?: arrayOf(flatIndexExpr)
-  }
+private fun getArguments(expression: PySubscriptionExpression): Array<PyExpression>? {
+  val flatIndexExpr = PyPsiUtils.flattenParens(expression.indexExpression) ?: return null
+  return (flatIndexExpr as? PyTupleExpression)?.elements ?: arrayOf(flatIndexExpr)
+}
 
 private fun PySubscriptionExpression.isBuiltinTupleTypeForm(context: TypeEvalContext): Boolean {
   val operandType = context.getType(operand)
@@ -2424,7 +2454,7 @@ private class ParamSpecComponent private constructor(
       is PyStringLiteralExpression -> PyUtil.createExpressionFromFragment(expression.stringValue, expression)
       is PySubscriptionExpression if PyTypingTypeProvider.resolveToQualifiedNames(expression.operand, context).any {
         it == PyTypingTypeProvider.ANNOTATED || it == PyTypingTypeProvider.ANNOTATED_EXT
-      } -> expression.arguments?.firstOrNull()?.let { unwrapTypeHint(it, context) }
+      } -> getArguments(expression)?.firstOrNull()?.let { unwrapTypeHint(it, context) }
       else -> expression
     }
 
@@ -2650,6 +2680,9 @@ private fun referenceIsCorrectTypeHint(
   }
   when (resolvedElement) {
     is PyTargetExpression -> {
+      // A name in `__all__` without a declaration for this Python version resolves to `__all__`, as `typing.Unpack` before 3.11.
+      // The inspection cannot check such a name.
+      if (resolvedElement.name == PyNames.ALL && referenceExpression.referencedName != PyNames.ALL) return true
       val qName = resolvedElement.qualifiedName ?: return true
       if (PyTypingTypeProvider.OPAQUE_NAMES.contains(qName)) return true
       val assignedTypeAliasValue = PyTypingAliasStubType.getAssignedValueStubLike(resolvedElement)

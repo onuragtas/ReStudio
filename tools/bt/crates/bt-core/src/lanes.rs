@@ -11,6 +11,7 @@ use refusal::Refusal;
 use serde::{Deserialize, Deserializer};
 
 use crate::areas::Areas;
+use crate::class_time_budget::ClassTimeBudget;
 use crate::exit::fail_infra;
 use crate::runtime::{Platform, Runtime, repo_file};
 use crate::selector::Resolution;
@@ -102,6 +103,9 @@ pub struct LaneSpec {
     #[serde(rename = "target", deserialize_with = "one_or_many")]
     pub targets: Vec<String>,
     pub extra: Vec<String>,
+    /// The class-time guard for a full, unfiltered run of this lane.
+    #[serde(default)]
+    pub class_time_budget: Option<ClassTimeBudget>,
     /// The count this lane must run with when the throughput default is wrong for it. `None` is "no opinion",
     /// which is different from 1.
     ///
@@ -197,6 +201,11 @@ impl Lanes {
         let lanes: Self = serde_json::from_str(text).map_err(|error| error.to_string())?;
         if lanes.flow_profile_dir.is_some() != lanes.flow_text_dir.is_some() {
             return Err("a suite catalog names flowProfileDir and flowTextDir together".to_owned());
+        }
+        for lane in &lanes.lanes {
+            if let Some(budget) = &lane.class_time_budget {
+                budget.validate()?;
+            }
         }
         lanes.check_tags()?;
         lanes.check_document_lanes()?;
@@ -527,21 +536,26 @@ pub fn wildcard_guards(areas: &Areas, labels: &[String]) -> Vec<String> {
 /// line, so an argument holding `&|^` or a quote could break. Today's arguments are flag-like; a lane that ever
 /// passes such a value needs `CommandExt::raw_arg`.
 pub fn bazel_command(repo_root: &Path, platform: Platform, args: &[String]) -> Vec<OsString> {
+    let mut command = checkout_script_command(repo_root, platform, "bazel.cmd");
+    command.extend(args.iter().map(OsString::from));
+    command
+}
+
+/// The argv head that runs a `.cmd` script of the checkout, such as the bazel wrapper or the accio wrapper, through
+/// the shell of the platform: `/bin/sh`, or `cmd.exe /c` with `\` in the path of the script on Windows. `script` is
+/// relative to the checkout root, with `/` as its separator.
+pub fn checkout_script_command(repo_root: &Path, platform: Platform, script: &str) -> Vec<OsString> {
     let (head, separator): (&[&str], char) = match platform {
         Platform::Windows => (&["cmd.exe", "/c"], '\\'),
         Platform::Darwin | Platform::Linux => (&["/bin/sh"], '/'),
     };
-    let mut wrapper = repo_root.as_os_str().to_owned();
+    let mut path = repo_root.as_os_str().to_owned();
     let root = repo_root.to_string_lossy();
     if !root.ends_with(['/', '\\']) {
-        wrapper.push(separator.to_string());
+        path.push(separator.to_string());
     }
-    wrapper.push("bazel.cmd");
-    head.iter()
-        .map(OsString::from)
-        .chain(std::iter::once(wrapper))
-        .chain(args.iter().map(OsString::from))
-        .collect()
+    path.push(script.replace('/', &separator.to_string()));
+    head.iter().map(OsString::from).chain(std::iter::once(path)).collect()
 }
 
 /// Everything the argv builder needs, decided before bazel is spawned.
@@ -559,6 +573,9 @@ pub struct RunPlan {
     pub passthrough: Vec<String>,
     /// The shard plan file of a planned run; see [`uses_shard_plan`].
     pub shard_plan: Option<String>,
+    /// The labels that the patterns of the run cover and another invocation runs: the heavy targets of a planned run.
+    /// See [`crate::shard_plan`].
+    pub excluded: Vec<String>,
     /// Where bazel writes its profile, for a multi-target run.
     pub profile: Option<String>,
 }
@@ -571,7 +588,8 @@ pub struct RunPlan {
 /// A run covering many targets already saturates the machine across targets, and there the fixed cost dominates:
 /// measured on `--lane fast` (63 targets, 6221 tests, warm server, nothing to compile), forced=6 by test spends 3m24s
 /// against 1m55s for forced=2. One count for all targets is still wrong for most of them, so such a run forces
-/// [`PLANNED_SHARDS`] and the shard plan gives each target its own count; see [`crate::shard_plan`].
+/// [`PLANNED_SHARDS`] and the shard plan gives each target its own count. The heavy targets of the plan run in an
+/// invocation of their own; see [`crate::shard_plan`].
 pub fn default_shards(resolution: &Resolution, lane: Option<&LaneSpec>) -> u32 {
     // A lane that names its own count owns the decision: for IDE-launching lanes the cost and isolation unit is
     // the IDE, not JVM bootstrap, and the flow lanes rely on one shared instance.
@@ -676,6 +694,14 @@ pub fn build_bazel_args(plan: &RunPlan) -> Vec<String> {
     args.extend(resolution.labels.iter().cloned());
     // Caller args land last so they win over anything above.
     args.extend(plan.passthrough.iter().cloned());
+    // A negative pattern needs the `--` of bazel, or bazel reads it as an option. Each word after `--` is a pattern,
+    // so the exclusions come after the caller args.
+    if !plan.excluded.is_empty() {
+        if !plan.passthrough.iter().any(|argument| argument == "--") {
+            args.push("--".to_owned());
+        }
+        args.extend(plan.excluded.iter().map(|label| format!("-{label}")));
+    }
     args
 }
 
