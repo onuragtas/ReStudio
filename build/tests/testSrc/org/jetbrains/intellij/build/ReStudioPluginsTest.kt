@@ -70,7 +70,9 @@ class ReStudioPluginsTest {
 
   private fun render(os: OsFamily, additional: List<String>, isScript: Boolean = false, isPortableDist: Boolean = false): List<String> =
     renderAdditionalJvmArguments(
-      jvm = ProductJvmArguments(vendorName = "ReStudio", pathsSelector = "ReStudio", additional = additional),
+      jvm = ProductJvmArguments(additional = additional),
+      vendorName = "ReStudio",
+      pathsSelector = "ReStudio",
       os = os,
       arch = JvmArchitecture.aarch64,
       openedPackages = emptyList(),

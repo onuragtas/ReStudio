@@ -9,7 +9,7 @@
 # https://plugins.jetbrains.com/pluginManager?action=download&id=<plugin ID>&build=IC-<build>
 Dart	1212339	511.0.0	3c96609978476b489fb0b6704e0c9899a28eec594f09f1da16b2ada68224abaa	Apache-2.0	path
 io.flutter	1212341	98.0.0	1d5f09a8b17ddf95bb89c6fa9835deb6f0dc89a5ac7d95c1b472c429bcecc65e	BSD-3-Clause	path
-PythonCore	1212274	263.7307.200	996f7d28f640692610150b84cb2f86f9304e91c584e3c6035e4f7337a90e3dda	Apache-2.0	bundled
+PythonCore	1231873	263.8311.190	dfc6b2eda342ba86a1a76a89adedeaa8ac2617781c3c63e5b4fc8eba4cc17b13	Apache-2.0	bundled
 com.redhat.devtools.lsp4ij	1157565	0.21.0	2ed125cc36620545c226186587d36ca4a8fc7c3db85e1ee5dfe0946b973e6caa	EPL-2.0	path
 dev.restudio.core	https://github.com/onuragtas/ReStudio-langs/releases/download/v0.2.30/core-0.2.30.zip	0.2.30	13375ad1436762df940d291293ac7103cfe8b85a551d1115309f158ac8604848	ReStudio-langs	path
 dev.restudio.go	https://github.com/onuragtas/ReStudio-langs/releases/download/v0.2.30/go-0.2.30.zip	0.2.30	212b232e6c697f2bf68396a4a8bf59daf4dcea4508e215595f1a814e920020d0	ReStudio-langs	path
