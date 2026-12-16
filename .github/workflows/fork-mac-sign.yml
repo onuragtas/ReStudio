@@ -32,20 +32,24 @@ jobs:
   check:
     runs-on: ubuntu-latest
     outputs:
-      claims: ${{ steps.claims.outputs.claims }}
+      work: ${{ steps.work.outputs.work }}
     steps:
-      - id: claims
+      - uses: actions/checkout@v6.0.2
+        with:
+          sparse-checkout: fork
+
+      - id: work
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          claims="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$CLAIM" --jq .total_count)"
-          echo "Runners with the work: $claims"
-          echo "claims=$claims" >> "$GITHUB_OUTPUT"
+          work="$(fork/mac-work.sh "$CLAIM" installer-mac-aarch64.dmg)"
+          echo "The work is: $work"
+          echo "work=$work" >> "$GITHUB_OUTPUT"
 
   sign:
     needs: check
-    if: needs.check.outputs.claims == '0'
+    if: needs.check.outputs.work == 'free'
     # Two runner types race for this job, because GitHub has too few Apple silicon runners: a job waited for hours on busy
     # days, and an Intel runner started in 5 seconds (15 December 2026). The first runner claims the work, and the second
     # one stops at once. Nothing waits for the second one (fork/wait-for-mac-artifact.sh).
@@ -68,7 +72,14 @@ jobs:
     steps:
       - run: echo "${{ matrix.runner }}" > "$RUNNER_TEMP/runner.txt"
 
-      # GitHub accepts an artifact name only one time in a round, so exactly one job gets it.
+      - uses: actions/checkout@v6.0.2
+        with:
+          sparse-checkout: |
+            .github/actions/fork-upload
+            fork
+            platform/build-scripts/tools/mac/scripts
+            updater
+
       - name: Claim the work
         id: claim
         continue-on-error: true
@@ -82,26 +93,17 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          OUTCOME: ${{ steps.claim.outcome }}
+          ID: ${{ steps.claim.outputs.artifact-id }}
         run: |
-          if [ "$OUTCOME" = success ]; then
-            echo "This job has the work."
-            echo "CLAIMED=true" >> "$GITHUB_ENV"
-          elif [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$CLAIM" --jq .total_count)" -gt 0 ]; then
-            echo "The other runner type came first. This job does nothing."
-          else
-            echo "The claim failed, and no other job has the work." >&2
-            exit 1
-          fi
-
-      - uses: actions/checkout@v6.0.2
-        if: env.CLAIMED == 'true'
-        with:
-          sparse-checkout: |
-            .github/actions/fork-upload
-            fork
-            platform/build-scripts/tools/mac/scripts
-            updater
+          work="$(fork/mac-work.sh "$CLAIM" "installer-mac${{ matrix.arch }}.dmg" "$ID")"
+          echo "The work is: $work"
+          case "$work" in
+            mine) echo "CLAIMED=true" >> "$GITHUB_ENV" ;;
+            free)
+              echo "The claim failed, and no other job has the work." >&2
+              exit 1
+              ;;
+          esac
 
       - name: Download the .dmg build scripts
         if: env.CLAIMED == 'true'
