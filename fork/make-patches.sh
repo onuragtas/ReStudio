@@ -39,7 +39,20 @@ fi
 echo "Patches from $old_build ($old_tag) to $build"
 
 java="${JAVA_HOME:+$JAVA_HOME/bin/}java"
-(cd "$root/updater" && ./gradlew --quiet fatJar)
+build_updater() (
+  cd "$root/updater"
+  log="$(mktemp)"
+  for wait in ${RETRY_WAITS:-60 120 240 300} stop; do
+    "${GRADLE:-./gradlew}" --quiet fatJar 2>&1 | tee "$log" && exit 0
+    if [ "$wait" = stop ] || ! grep -qE 'Received status code 429 from server|Could not find ' "$log"; then
+      exit 1
+    fi
+    echo "Maven Central has a download limit. The next start is in $wait seconds."
+    sleep "$wait"
+  done
+)
+# Maven Central can refuse a download with "429 Too Many Requests" or hide the file. The limit goes away after some minutes.
+build_updater
 updater="$root/updater/build/libs/updater-full.jar"
 
 work="$(mktemp -d)"
