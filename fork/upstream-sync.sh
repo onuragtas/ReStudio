@@ -8,6 +8,8 @@ cd "$(git rev-parse --show-toplevel)"
 BASE_FILE="fork/UPSTREAM_BASE"
 UPSTREAM="${UPSTREAM_REMOTE:-upstream}"
 MAIN="${MAIN_BRANCH:-main}"
+RAW_URL="https://raw.githubusercontent.com/JetBrains/intellij-community"
+APP_INFO="community-resources/resources/idea/IdeaApplicationInfo.xml"
 
 die() { echo "error: $*" >&2; exit 1; }
 
@@ -15,11 +17,12 @@ usage() {
   cat <<EOF
 Usage: fork/upstream-sync.sh <command> [tag]
 
-  status          Show the current base tag and newer upstream release tags.
-  check           Print the newest release tag of the base series if it is newer
+  status          Show the current base tag and newer stable tags.
+  check           Print the newest stable tag of the base series if it is newer
                   than the base. Print nothing if the base is up to date.
   merge [tag]     Merge an upstream tag into a new sync/<version> branch.
-                  Default tag: the newest tag of the base series.
+                  Default tag: the newest stable tag of the base series.
+                  The command refuses a Preview or an RC.
   finish <tag>    Record the tag in $BASE_FILE and commit the merge
                   (after you resolve the conflicts).
   abort           Cancel an open merge and delete its sync branch.
@@ -47,10 +50,22 @@ newest_series() {
     | grep -E '^[0-9]{3}$' | sort -n | tail -1
 }
 
-# Tags of the series that sort after the base tag.
+# Prints the suffix of the version of a tag, for example "Preview" or "RC". A stable release has no suffix.
+suffix_of() {
+  local info
+  info="$(curl -fsSL --retry 5 --retry-all-errors "$RAW_URL/$1/$APP_INFO")" || die "cannot read the version of $1."
+  grep -q '<version ' <<< "$info" || die "$APP_INFO of $1 has no version."
+  sed -nE 's/.*<version [^>]*suffix="([^"]*)".*/\1/p' <<< "$info"
+}
+
+# Stable tags of the series that sort after the base tag. The fork never takes a Preview or an RC.
 newer_tags() {
-  local base="$1"
-  remote_tags "$(series_of "$base")" | awk -v b="$base" 'found { print } $0 == b { found = 1 }'
+  local base="$1" tags tag suffix
+  tags="$(remote_tags "$(series_of "$base")" | awk -v b="$base" 'found { print } $0 == b { found = 1 }')"
+  for tag in $tags; do
+    suffix="$(suffix_of "$tag")" || exit 1
+    [[ -n "$suffix" ]] || echo "$tag"
+  done
 }
 
 branch_for() { echo "sync/${1#idea/}"; }
@@ -71,7 +86,7 @@ cmd_status() {
   if [[ "$newest" != "$series" ]]; then
     echo "A newer release series is available ($newest). This is a major update. Read docs/upstream-sync.md first."
   fi
-  echo "Newer tags in series $series:"
+  echo "Newer stable tags in series $series:"
   newer_tags "$base" | sed 's/^/  /' || true
 }
 
@@ -111,6 +126,9 @@ cmd_merge() {
   base="$(current_base)"
   [[ -n "$tag" ]] || tag="$(newer_tags "$base" | tail -1)"
   [[ -n "$tag" ]] || { echo "The base $base is up to date. Nothing to merge."; return 0; }
+  local suffix
+  suffix="$(suffix_of "$tag")" || exit 1
+  [[ -z "$suffix" ]] || die "$tag is a $suffix version. The fork takes only stable releases."
 
   require_clean_tree
   branch="$(branch_for "$tag")"

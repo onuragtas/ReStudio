@@ -11,7 +11,8 @@
 # Output on stdout: "tag=restudio/v<version>" and "sha=<commit>", or nothing without a release. The rest goes to stderr.
 #
 # Usage: fork/plan-release.sh [--dry-run]   (a dry run pushes nothing and creates no tag)
-# Run it in a clean clone, because it checks out main of origin.
+# The script runs only in GitHub Actions. It checks out main of origin, and its shallow fetch cuts the history of the clone.
+# For a test in a temporary clone, set GITHUB_ACTIONS=true.
 # Environment: GH_TOKEN. GITHUB_REPOSITORY is onuragtas/ReStudio by default.
 # PLAN_BRANCH: an other branch than main, for a test.
 set -euo pipefail
@@ -28,6 +29,8 @@ not_in_ide=(':(exclude)docs' ':(exclude).github' ':(exclude).claude' ':(exclude)
   ':(exclude,glob)**/*.md' ':(exclude,glob)fork/*.sh' ':(exclude,glob)fork/*.py' ':(exclude,glob)fork/*.kts' ':(exclude)fork/mac-bin')
 
 log() { echo "$*" >&2; }
+
+[ "${GITHUB_ACTIONS:-}" = true ] || { log "Do not run this script in a local clone. See the comment at its top."; exit 1; }
 
 # The versions of the published releases. A draft does not count.
 versions() {

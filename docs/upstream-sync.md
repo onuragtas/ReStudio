@@ -14,10 +14,10 @@ Fork, JetBrains'in `master` branch'ini takip etmez. Yeni özellik ve düzeltmele
 
 ## Akış
 
-1. **Haber:** [fork-upstream-check](../.github/workflows/fork-upstream-check.yml) workflow'u her pazartesi upstream'i kontrol eder. Aynı sürüm serisinde (ör. `263`) daha yeni bir tag varsa "Upstream sync: idea/…" başlıklı bir issue açar. Elle `fork/upstream-sync.sh status` ile de bakılabilir.
+1. **Haber:** [fork-upstream-check](../.github/workflows/fork-upstream-check.yml) workflow'u her pazartesi upstream'i kontrol eder. Aynı sürüm serisinde (ör. `263`) daha yeni ve kararlı bir tag varsa "Upstream sync: idea/…" başlıklı bir issue açar. Elle `fork/upstream-sync.sh status` ile de bakılabilir. Fork, JetBrains'in Preview ve RC sürümlerini almaz; script bunları `IdeaApplicationInfo.xml`'deki `suffix` değerinden tanır.
 2. **Merge:** Yerelde, temiz bir çalışma diziniyle:
    ```
-   fork/upstream-sync.sh merge            # serinin en yeni tag'i
+   fork/upstream-sync.sh merge            # serinin en yeni kararlı tag'i
    fork/upstream-sync.sh merge idea/263.8000.10   # belirli bir tag
    ```
    Script tag'i çeker ve `main`'den `sync/<build>` branch'ini açar. Sonuç, yeni tag'in ağacı ve üstünde fork'un farkıdır (`<taban tag>..main`). Fark `git apply --3way` ile uygulanır. Commit'in iki ebeveyni var: `main` ve tag.
@@ -33,7 +33,7 @@ Fork, JetBrains'in `master` branch'ini takip etmez. Yeni özellik ve düzeltmele
    - **`IdeaApplicationInfo.xml`:** Sürüm satırı upstream'den, diğer satırlar fork'tan gelir.
    - **Üretilen `BUILD.bazel`:** Elle çözmeyin. `./build/jpsModelToBazelCommunityOnly.cmd` ile `.iml` dosyalarından yeniden üretin.
 5. **API değişiklikleri:** Upstream, fork kodunun kullandığı bir API'yi değiştirebilir. Çakışma olmasa da derleme düşer. Deneme örneği: `renderAdditionalJvmArguments`, `vendorName` ve `pathsSelector`'ı `ProductJvmArguments`'tan alıp parametre yaptı; `ReStudioPluginsTest` güncellenmeliydi. Bu yüzden kontroller derlemeyi ve `ReStudio*` testlerini içerir.
-6. **Kontroller** (aşağıda) geçince branch'i push edin, `main`'e PR açın, merge edin, issue'yu kapatın.
+6. **Kontroller** (aşağıda) geçince branch'i push edin, `main`'e merge edin, issue'yu kapatın. `main`'e giren merge otomatik olarak yayınlanır, bu yüzden önce kullanıcının onayını alın.
 
 ## Kontroller
 
