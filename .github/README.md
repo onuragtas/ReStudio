@@ -20,7 +20,7 @@ ReStudio is in an early preview. Expect bugs.
 | Go, C# (.NET), PHP, web (TypeScript, JavaScript, Vue, Angular, HTML, CSS) | Through language servers | [ReStudio-langs](https://github.com/onuragtas/ReStudio-langs) |
 | Other languages | Through language servers | [LSP4IJ](https://github.com/redhat-developer/lsp4ij) |
 
-The language servers and debug adapters are separate tools. Settings > Tools > ReStudio Tools shows the tools that ReStudio found.
+The language servers and debug adapters are separate tools. Settings > ReStudio > Tools shows the tools that ReStudio found.
 
 ReStudio does not contain the closed-source features of the JetBrains IDEs.
 For example, it does not have the JetBrains support for JavaScript, TypeScript or Spring.
