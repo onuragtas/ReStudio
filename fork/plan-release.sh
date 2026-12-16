@@ -25,7 +25,7 @@ cd "$root"
 
 # A change in these files does not change the IDE.
 not_in_ide=(':(exclude)docs' ':(exclude).github' ':(exclude).claude' ':(exclude).agents' ':(exclude).ai'
-  ':(exclude,glob)**/*.md' ':(exclude,glob)fork/*.sh' ':(exclude,glob)fork/*.py' ':(exclude)fork/mac-bin')
+  ':(exclude,glob)**/*.md' ':(exclude,glob)fork/*.sh' ':(exclude,glob)fork/*.py' ':(exclude,glob)fork/*.kts' ':(exclude)fork/mac-bin')
 
 log() { echo "$*" >&2; }
 
