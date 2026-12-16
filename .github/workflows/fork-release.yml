@@ -4,21 +4,28 @@
 # JetBrains/android at github.ref. The fork branch and the release tags do not exist in JetBrains/android, so the
 # checkout fails. This workflow checks out JetBrains/android at the upstream base tag in fork/UPSTREAM_BASE.
 #
-# Start a release by hand on main with the tag input:
-#   gh workflow run fork-release.yml --repo onuragtas/ReStudio --ref main -f tag=restudio/v0.1.0
+# A push to main is the approval of a release. fork/plan-release.sh finds out if the IDE changed, takes the newest
+# language plugins, finds the version and creates the tag. The version is in the name of the build job. The release comes
+# only after all the tests. fork-plugin-check.yml starts this workflow for a new release of the plugins.
+#
+# By hand: the tag input "auto" does the same as a push. A tag like restudio/v0.1.0 makes that release from main. Without
+# a tag, the run builds the installers only:
+#   gh workflow run fork-release.yml --repo onuragtas/ReStudio --ref main -f tag=auto
 # A run on main restores and saves the Bazel disk cache of main. A run for a tag push can read only the cache of its
 # own tag and of main, so it compiles everything again (33 instead of 10 minutes, 12 December 2026). A tag push still
-# starts a release. A run by hand without a tag builds the installers only.
+# starts a release.
 name: Fork - release
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'restudio/v*'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag, for example restudio/v0.1.0. Leave it empty to build without a release.'
+        description: 'auto, or a release tag, for example restudio/v0.1.0. Leave it empty to build without a release.'
         required: false
         default: ''
 
@@ -27,6 +34,8 @@ permissions:
   # The mac-patches job reads the artifact list of the run.
   actions: read
 
+# One release at a time. GitHub keeps only the newest waiting run, and that run takes the newest commit of main. So the
+# pushes during a release join in one release.
 concurrency:
   group: fork-release-${{ github.ref }}
   cancel-in-progress: false
@@ -37,27 +46,43 @@ env:
 jobs:
   # A local release (.claude/skills/restudio-release) creates the tag with the release. The tag push then starts
   # this workflow. This job stops the workflow, because the release exists already.
-  guard:
+  plan:
     runs-on: ubuntu-latest
     outputs:
-      build: ${{ steps.check.outputs.build }}
+      build: ${{ steps.plan.outputs.build }}
+      tag: ${{ steps.plan.outputs.tag }}
+      sha: ${{ steps.plan.outputs.sha }}
     steps:
-      - id: check
+      - uses: actions/checkout@v6.0.2
+        with:
+          filter: blob:none
+
+      - id: plan
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || github.event_name == 'push' && 'auto' || inputs.tag }}
         run: |
-          if [ -n "$TAG" ] && gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+          if [ "$TAG" = auto ]; then
+            fork/plan-release.sh | tee -a "$GITHUB_OUTPUT" > "$RUNNER_TEMP/plan.txt"
+            tag="$(sed -n 's/^tag=//p' "$RUNNER_TEMP/plan.txt")"
+            echo "build=$([ -n "$tag" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+            echo "### ${tag:-No release: the IDE has no change after the last release.}" >> "$GITHUB_STEP_SUMMARY"
+          elif [ -n "$TAG" ] && gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "The release $TAG exists. The workflow builds nothing."
             echo "build=false" >> "$GITHUB_OUTPUT"
           else
-            echo "build=true" >> "$GITHUB_OUTPUT"
+            # fork/publish-release.sh needs the tag. See fork/plan-release.sh.
+            if [ -n "$TAG" ] && ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" > /dev/null 2>&1; then
+              gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" > /dev/null
+            fi
+            { echo "build=true"; echo "tag=$TAG"; echo "sha=$GITHUB_SHA"; } >> "$GITHUB_OUTPUT"
           fi
 
   distributions:
-    needs: guard
-    if: needs.guard.outputs.build == 'true'
+    name: Build ${{ needs.plan.outputs.tag || 'without a release' }}
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     outputs:
@@ -65,6 +90,8 @@ jobs:
       plugins: ${{ steps.plugins.outputs.tag }}
     steps:
       - uses: actions/checkout@v6.0.2
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
 
       - name: Free disk space
         shell: bash
@@ -101,7 +128,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+          TAG: ${{ needs.plan.outputs.tag }}
         run: |
           echo "tag=$(tr -d '[:space:]' < fork/UPSTREAM_BASE)" >> "$GITHUB_OUTPUT"
           echo "build=$(fork/next-build-number.sh "$GITHUB_REPOSITORY")" >> "$GITHUB_OUTPUT"
@@ -145,7 +172,7 @@ jobs:
         uses: actions/cache/restore@v6.1.0
         with:
           path: ${{ runner.temp }}/ide-cache/JetBrains/monorepo-bazel-cache
-          key: bazel-disk-${{ runner.os }}-${{ hashFiles('fork/UPSTREAM_BASE') }}-${{ github.sha }}
+          key: bazel-disk-${{ runner.os }}-${{ hashFiles('fork/UPSTREAM_BASE') }}-${{ needs.plan.outputs.sha }}
           restore-keys: |
             bazel-disk-${{ runner.os }}-${{ hashFiles('fork/UPSTREAM_BASE') }}-
             bazel-disk-${{ runner.os }}-
@@ -217,34 +244,38 @@ jobs:
   # round starts at once when no runner came, and it does nothing when an earlier round has the work. When no runner comes
   # in an hour, the run fails. Then run the failed jobs again.
   mac-1:
-    needs: distributions
+    needs: [plan, distributions]
     uses: ./.github/workflows/fork-mac-sign.yml
     with:
       build: ${{ needs.distributions.outputs.build }}
+      ref: ${{ needs.plan.outputs.sha }}
     secrets: inherit
 
   mac-2:
-    needs: [distributions, mac-1]
+    needs: [plan, distributions, mac-1]
     if: ${{ !cancelled() && needs.distributions.result == 'success' }}
     uses: ./.github/workflows/fork-mac-sign.yml
     with:
       build: ${{ needs.distributions.outputs.build }}
+      ref: ${{ needs.plan.outputs.sha }}
     secrets: inherit
 
   mac-3:
-    needs: [distributions, mac-2]
+    needs: [plan, distributions, mac-2]
     if: ${{ !cancelled() && needs.distributions.result == 'success' }}
     uses: ./.github/workflows/fork-mac-sign.yml
     with:
       build: ${{ needs.distributions.outputs.build }}
+      ref: ${{ needs.plan.outputs.sha }}
     secrets: inherit
 
   mac-4:
-    needs: [distributions, mac-3]
+    needs: [plan, distributions, mac-3]
     if: ${{ !cancelled() && needs.distributions.result == 'success' }}
     uses: ./.github/workflows/fork-mac-sign.yml
     with:
       build: ${{ needs.distributions.outputs.build }}
+      ref: ${{ needs.plan.outputs.sha }}
     secrets: inherit
 
   # The patch needs the signed .sit. This job starts with the mac job and waits for its archive artifact. Then it makes
@@ -252,8 +283,8 @@ jobs:
   # 2026). A job that needs the mac job can start only when the whole mac job ends.
   mac-patches:
     runs-on: ubuntu-latest
-    needs: distributions
-    if: github.event_name == 'push' || inputs.tag != ''
+    needs: [plan, distributions]
+    if: needs.plan.outputs.tag != ''
     timeout-minutes: 240
     strategy:
       matrix:
@@ -263,6 +294,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6.0.2
         with:
+          ref: ${{ needs.plan.outputs.sha }}
           sparse-checkout: |
             fork
             updater
@@ -312,11 +344,12 @@ jobs:
   # The Linux patches do not need the signing, so this job makes them while the mac job waits for the notarization.
   linux-patches:
     runs-on: ubuntu-latest
-    needs: distributions
-    if: github.event_name == 'push' || inputs.tag != ''
+    needs: [plan, distributions]
+    if: needs.plan.outputs.tag != ''
     steps:
       - uses: actions/checkout@v6.0.2
         with:
+          ref: ${{ needs.plan.outputs.sha }}
           sparse-checkout: |
             fork
             updater
@@ -349,12 +382,13 @@ jobs:
           path: patches/
 
   smoke-test:
-    needs: distributions
+    needs: [plan, distributions]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6.0.2
         with:
+          ref: ${{ needs.plan.outputs.sha }}
           sparse-checkout: fork
 
       - name: Download the installer
@@ -375,7 +409,7 @@ jobs:
   # The UI tests of the plugins, on the Linux build of this run. They run during the notarization of the macOS build.
   # A failed part runs one more time. A second failure stops the release.
   ui-tests:
-    needs: distributions
+    needs: [plan, distributions]
     uses: onuragtas/ReStudio-langs/.github/workflows/ui-tests.yml@main
     with:
       ref: ${{ needs.distributions.outputs.plugins }}
@@ -386,11 +420,12 @@ jobs:
     runs-on: ubuntu-latest
     # Not the mac jobs: one of them can wait for a runner after the other one did the work. The first step waits for the
     # .dmg, the last file of the mac job. The job uploads it after the Gatekeeper check.
-    needs: [distributions, mac-patches, smoke-test, linux-patches, ui-tests]
-    if: github.event_name == 'push' || inputs.tag != ''
+    needs: [plan, distributions, mac-patches, smoke-test, linux-patches, ui-tests]
+    if: needs.plan.outputs.tag != ''
     steps:
       - uses: actions/checkout@v6.0.2
         with:
+          ref: ${{ needs.plan.outputs.sha }}
           sparse-checkout: fork
 
       - name: Wait for the .dmg
@@ -416,7 +451,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+          TAG: ${{ needs.plan.outputs.tag }}
           BUILD: ${{ needs.distributions.outputs.build }}
           SIGNED: ${{ secrets.MAC_CERTIFICATE_P12 != '' && 'true' || 'false' }}
         run: |
@@ -433,4 +468,4 @@ jobs:
           done
           export PATCHES_DIR="$RUNNER_TEMP/patches"
           fork/merge-patches.sh patches "$PATCHES_DIR"
-          fork/publish-release.sh "$GITHUB_REPOSITORY" "$TAG" "$GITHUB_SHA" "$BUILD" dist/*
+          fork/publish-release.sh "$GITHUB_REPOSITORY" "$TAG" "$BUILD" dist/*

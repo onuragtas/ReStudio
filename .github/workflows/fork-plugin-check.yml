@@ -1,0 +1,38 @@
+# Fork only: starts "Fork - release" when ReStudio-langs has a new release of the language plugins.
+# ReStudio-langs has no right to start a workflow here, so this workflow looks by itself. It starts one IDE release for
+# each plugin release. After a failure, a person starts the failed jobs again.
+name: Fork - plugin release check
+
+on:
+  schedule:
+    - cron: '7,27,47 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          release="$(gh api repos/onuragtas/ReStudio-langs/releases/latest --jq '[.tag_name, .published_at] | @tsv')"
+          IFS=$'\t' read -r tag published <<< "$release"
+          tsv="$(gh api "repos/$GITHUB_REPOSITORY/contents/fork/bundled-plugins.tsv?ref=main" --header 'Accept: application/vnd.github.raw')"
+          bundled="$(awk -F '\t' '$1 == "dev.restudio.core" { print $3 }' <<< "$tsv")"
+          echo "The newest plugins: $tag of $published. The IDE has $bundled."
+          if [ "$(printf '%s\n' "${tag#v}" "$bundled" | sort -V | tail -n 1)" = "$bundled" ]; then
+            exit 0
+          fi
+          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/fork-release.yml/runs?branch=main&per_page=20" \
+            --jq "[.workflow_runs[] | select(.created_at > \"$published\")] | length")"
+          if [ "$runs" -gt 0 ]; then
+            echo "A release run started after the plugin release. It takes the plugins, or it failed."
+            exit 0
+          fi
+          gh workflow run fork-release.yml --repo "$GITHUB_REPOSITORY" --ref main -f tag=auto
+          echo "### Started a release for the plugins $tag" >> "$GITHUB_STEP_SUMMARY"

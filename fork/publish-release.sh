@@ -5,15 +5,15 @@
 # update-metadata release too (ReStudioExternalResourceUrls.basePatchDownloadUrl).
 # The release workflow and the local release (.claude/skills/restudio-release) use this script.
 #
-# Usage: [SIGNED=true] [PATCHES_DIR=<dir>] fork/publish-release.sh <repository> <tag> <commit> <build number> <file>...
-#   <tag> is restudio/v<version>, for example restudio/v0.1.0.
+# Usage: [SIGNED=true] [PATCHES_DIR=<dir>] fork/publish-release.sh <repository> <tag> <build number> <file>...
+#   <tag> is restudio/v<version>, for example restudio/v0.1.0. It must exist. GitHub refuses a release with a commit as
+#   the target when main has other workflow files, also when the tag exists (the v0.2.30 release).
 set -euo pipefail
 
 repository="$1"
 tag="$2"
-commit="$3"
-build="$4"
-shift 4
+build="$3"
+shift 3
 
 # PATCHES_DIR: the patches are ready, for example from fork/merge-patches.sh in the release workflow.
 # Without it, the script makes the patches for all the files here.
@@ -49,7 +49,7 @@ fi
 
 gh release create "$tag" "$@" \
   --repo "$repository" \
-  --target "$commit" \
+  --verify-tag \
   --title "ReStudio ${tag#restudio/}" \
   --notes "$notes" \
   --prerelease
@@ -65,7 +65,7 @@ ASSETS_DIR="$(dirname "$1")" ASSETS_URL="https://github.com/$repository/releases
   "$published" > "$updates"
 cat "$updates"
 if ! gh release view update-metadata --repo "$repository" > /dev/null 2>&1; then
-  gh release create update-metadata --repo "$repository" --target "$commit" \
+  gh release create update-metadata --repo "$repository" \
     --title "Update metadata" --notes "ReStudio reads updates.xml from this release. Do not delete it." --prerelease
 fi
 for jar in "$patches"/*.jar; do

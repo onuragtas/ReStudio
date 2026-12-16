@@ -85,15 +85,16 @@ Show the user the tag, the build number, the commit (`git rev-parse --short HEAD
 ## 6. Publish
 
 ```bash
-SIGNED=true fork/publish-release.sh onuragtas/ReStudio "restudio/v<version>" "$(git rev-parse HEAD)" "$build" "$dist"/*
+git tag "restudio/v<version>" && git push origin "refs/tags/restudio/v<version>"
+SIGNED=true fork/publish-release.sh onuragtas/ReStudio "restudio/v<version>" "$build" "$dist"/*
 ```
 
-The script makes the update patches from the published release (`fork/make-patches.sh`), creates the tag and the release, then uploads the patches and `updates.xml` to the `update-metadata` release. The new `updates.xml` keeps the older builds of the published file and their patches, so a user of an older build updates through a chain of patches. The patch step needs Java 11 to 21, because the updater uses Gradle 8.5. For example `JAVA_HOME=/opt/homebrew/opt/openjdk@21`, and about 7 GB of free disk.
+The script makes the update patches from the published release (`fork/make-patches.sh`), creates the release, then uploads the patches and `updates.xml` to the `update-metadata` release. The new `updates.xml` keeps the older builds of the published file and their patches, so a user of an older build updates through a chain of patches. The patch step needs Java 11 to 21, because the updater uses Gradle 8.5. For example `JAVA_HOME=/opt/homebrew/opt/openjdk@21`, and about 7 GB of free disk.
 
 ## 7. Check the result
 
 - `gh release view "restudio/v<version>" --repo onuragtas/ReStudio` shows eight files: four installers and their `.sha256` files.
 - `gh release download update-metadata --repo onuragtas/ReStudio --pattern updates.xml --output -` shows the new build number.
-- The tag push starts `fork-release.yml`. Its `guard` job finds the release and skips the build. Check it with `gh run list --repo onuragtas/ReStudio --workflow fork-release.yml --limit 1`. Cancel the run if it builds.
+- The tag push starts `fork-release.yml`. The release does not exist at that time, so cancel the run: find it with `gh run list --repo onuragtas/ReStudio --workflow fork-release.yml --limit 1`.
 
 Report the release URL to the user. Also say what you did not check, for example the Linux smoke test.

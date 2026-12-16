@@ -17,6 +17,10 @@ on:
         description: The build number of the archive.
         type: string
         required: true
+      ref:
+        description: The commit of the release.
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -36,6 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6.0.2
         with:
+          ref: ${{ inputs.ref }}
           sparse-checkout: fork
 
       - id: work
@@ -74,6 +79,7 @@ jobs:
 
       - uses: actions/checkout@v6.0.2
         with:
+          ref: ${{ inputs.ref }}
           sparse-checkout: |
             .github/actions/fork-upload
             fork
