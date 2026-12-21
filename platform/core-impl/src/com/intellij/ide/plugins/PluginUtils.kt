@@ -225,8 +225,15 @@ object PluginUtils {
 
   @JvmStatic
   fun isUpdateable(plugin: PluginDescriptor): Boolean {
-    return (!plugin.isBundled || plugin.allowBundledUpdate()) && !isFromPluginPathProperty(plugin)
+    return (!plugin.isBundled || plugin.allowBundledUpdate()) && !isFromPluginPathProperty(plugin) && !isUpdatedByReStudio(plugin)
   }
+
+  /**
+   * ReStudio: the ReStudio core plugin updates the ReStudio plugins from their own releases and installs them into the
+   * plugins directory. The plugin manager has no update source for them, so it must not offer or warn about an update.
+   */
+  private fun isUpdatedByReStudio(plugin: PluginDescriptor): Boolean =
+    java.lang.Boolean.getBoolean("restudio.plugin.path.updates") && plugin.pluginId.idString.startsWith("dev.restudio.")
 
   /**
    * ReStudio: the plugin manager does not update a plugin from the `plugin.path` property, because its directory is in

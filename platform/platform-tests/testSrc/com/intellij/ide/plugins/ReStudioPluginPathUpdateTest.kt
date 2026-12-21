@@ -48,11 +48,30 @@ internal class ReStudioPluginPathUpdateTest {
     assertThat(PluginUtils.isUpdateable(plugin(home.resolve("Dart")))).isTrue()
   }
 
-  private fun plugin(path: Path): PluginMainDescriptor {
+  @Test
+  fun `an installed ReStudio plugin is not updateable when the core plugin updates it`() {
+    System.setProperty("plugin.path", home.resolve("restudio-plugins/core").toString())
+    System.setProperty(UPDATES, "true")
+    try {
+      assertThat(PluginUtils.isUpdateable(plugin(home.resolve("plugins/core"), "dev.restudio.core"))).isFalse()
+      assertThat(PluginUtils.isUpdateable(plugin(home.resolve("plugins/Dart"), "Dart"))).isTrue()
+      System.clearProperty(UPDATES)
+      assertThat(PluginUtils.isUpdateable(plugin(home.resolve("plugins/core"), "dev.restudio.core"))).isTrue()
+    }
+    finally {
+      System.clearProperty(UPDATES)
+    }
+  }
+
+  private fun plugin(path: Path, pluginId: String = "com.example.plugin"): PluginMainDescriptor {
     val raw = PluginDescriptorBuilder.builder().apply {
-      id = "com.example.plugin"
+      id = pluginId
       version = "1.0"
     }.build()
     return PluginMainDescriptor(raw = raw, pluginPath = path, isBundled = false)
+  }
+
+  private companion object {
+    const val UPDATES = "restudio.plugin.path.updates"
   }
 }
