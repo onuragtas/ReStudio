@@ -34,7 +34,8 @@ class ReStudioPluginsTest {
     plugin("bundled", "python-ce")
 
     assertThat(ReStudioPlugins.jvmArguments(home))
-      .containsExactly("-Dplugin.path=__IDE_HOME__/restudio-plugins/Dart,__IDE_HOME__/restudio-plugins/lsp4ij")
+      .containsExactly("-Dplugin.path=__IDE_HOME__/restudio-plugins/Dart,__IDE_HOME__/restudio-plugins/lsp4ij",
+                       "-Drestudio.plugin.path.updates=true")
   }
 
   @Test

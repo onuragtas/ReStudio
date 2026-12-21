@@ -38,11 +38,17 @@ object ReStudioPlugins {
     }
   }
 
-  /** The `plugin.path` argument for the IDE launchers, or nothing if there are no `path` plugins. */
+  /**
+   * The `plugin.path` argument for the IDE launchers, or nothing if there are no `path` plugins.
+   *
+   * `restudio.plugin.path.updates` lets a newer installed copy of a `path` plugin win. The ReStudio core plugin installs
+   * such a copy into the plugins directory of the user, so a plugin update does not need a new IDE.
+   */
   fun jvmArguments(communityHome: Path): List<String> {
     val plugins = pathPlugins(communityHome)
     if (plugins.isEmpty()) return emptyList()
-    return listOf("-Dplugin.path=" + plugins.joinToString(",") { "$IDE_HOME_PLACEHOLDER/$TARGET_DIRECTORY/${it.fileName}" })
+    return listOf("-Dplugin.path=" + plugins.joinToString(",") { "$IDE_HOME_PLACEHOLDER/$TARGET_DIRECTORY/${it.fileName}" },
+                  "-Drestudio.plugin.path.updates=true")
   }
 
   private fun pathPlugins(communityHome: Path): List<Path> = pluginDirectories(communityHome.resolve("$SOURCE_DIRECTORY/path"))

@@ -82,8 +82,11 @@ private fun PluginInitializationContext.selectMostRecentCompatibleOrJustMostRece
       }
 
       // plugins added via property shouldn't be overridden to avoid plugin root detection issues when running external plugin tests
-      if (VersionComparatorUtil.compare(plugin.version, existingPlugin.version) > 0 ||
-          pluginList.source is PluginsSourceContext.SystemPropertyProvided) {
+      // ReStudio: with the restudio.plugin.path.updates property, a newer installed plugin wins against the property.
+      val versionOrder = VersionComparatorUtil.compare(plugin.version, existingPlugin.version)
+      if (versionOrder > 0 ||
+          pluginList.source is PluginsSourceContext.SystemPropertyProvided &&
+          (versionOrder == 0 || !java.lang.Boolean.getBoolean("restudio.plugin.path.updates"))) {
         excludedPluginsCollector?.put(existingPlugin, PluginVersionIsSuperseded(existingPlugin, plugin))
         selectedPluginsByPluginId[pluginId] = plugin
       }

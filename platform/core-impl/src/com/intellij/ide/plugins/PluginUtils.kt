@@ -229,8 +229,8 @@ object PluginUtils {
   }
 
   /**
-   * ReStudio: a plugin from the `plugin.path` property wins against an installed update with the same ID.
-   * Thus, an update from a plugin repository has no effect.
+   * ReStudio: the plugin manager does not update a plugin from the `plugin.path` property, because its directory is in
+   * the signed IDE. The ReStudio core plugin installs a newer copy into the plugins directory of the user instead.
    */
   private fun isFromPluginPathProperty(plugin: PluginDescriptor): Boolean {
     val property = System.getProperty("plugin.path") ?: return false
